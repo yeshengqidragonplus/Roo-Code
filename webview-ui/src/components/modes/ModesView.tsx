@@ -56,6 +56,7 @@ const availableGroups = (Object.keys(TOOL_GROUPS) as ToolGroup[]).filter((group)
 const nativeToolGroups = availableGroups.filter((group) => group !== "mcp")
 
 const nativeToolLabels: Partial<Record<ToolName, string>> = {
+	aimind_recall: "查询已授权的 AIMind 知识库",
 	read_file: "读取文件",
 	search_files: "搜索文件内容",
 	list_files: "列出文件",

@@ -16,6 +16,17 @@ function makeTool(name: string): OpenAI.Chat.ChatCompletionTool {
 	} as OpenAI.Chat.ChatCompletionTool
 }
 
+describe("AIMind query permission", () => {
+	it("is unavailable to legacy read modes until explicitly selected", () => {
+		const mode = { slug: "kb-test", name: "KB", roleDefinition: "KB", groups: ["read"] } as any
+		const tool = [makeTool("aimind_recall")]
+		expect(filterNativeToolsForMode(tool, mode.slug, [mode], undefined)).toHaveLength(0)
+		expect(
+			filterNativeToolsForMode(tool, mode.slug, [{ ...mode, nativeToolNames: ["aimind_recall"] }], undefined),
+		).toHaveLength(1)
+	})
+})
+
 describe("filterNativeToolsForMode - disabledTools", () => {
 	const nativeTools: OpenAI.Chat.ChatCompletionTool[] = [
 		makeTool("execute_command"),

@@ -565,6 +565,15 @@ export const ChatRowContent = ({
 
 				return <TodoChangeDisplay previousTodos={previousTodos} newTodos={todos} />
 			}
+			case "aimindRecall":
+				return (
+					<div className="rounded border border-vscode-input-border p-2 text-sm">
+						<div className="font-medium">{t("chat:aimindRecall.title")}</div>
+						<div className="break-all">{tool.path}</div>
+						<pre className="whitespace-pre-wrap break-words">{tool.content}</pre>
+						<div className="text-vscode-descriptionForeground">{t("chat:aimindRecall.warning")}</div>
+					</div>
+				)
 			case "readFile":
 				// Check if this is a batch file permission request
 				const isBatchRequest = message.type === "ask" && tool.batchFiles && Array.isArray(tool.batchFiles)

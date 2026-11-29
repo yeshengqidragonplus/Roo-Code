@@ -1,5 +1,9 @@
 {
 	"greeting": "欢迎使用 QCode",
+	"aimindRecall": {
+		"title": "查询已授权的 AIMind 知识库",
+		"warning": "查询可能更新知识库热度；程序不在系统沙箱中运行。"
+	},
 	"sandboxMode": {
 		"tier": { "legacy": "原有审批", "sandbox": "安全审核", "full": "规则与评分审核" },
 		"enabled": "已开启",

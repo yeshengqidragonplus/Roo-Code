@@ -1,5 +1,16 @@
 {
 	"back": "Back to tasks view",
+	"aimindSources": {
+		"title": "External AIMind knowledge sources",
+		"description": "Authorize one Mode to run recall with the specified program. Queries may update knowledge-base hotness. The program runs as your user, not in an OS sandbox. Enable the AIMind tool in the Mode first.",
+		"id": "Source ID",
+		"kbPath": "Absolute knowledge-base path",
+		"executablePath": "Absolute AIMind executable path (.exe on Windows)",
+		"mode": "Authorized Mode",
+		"authorize": "Review and authorize",
+		"remove": "Revoke",
+		"empty": "No sources are authorized for this project."
+	},
 	"common": {
 		"save": "Save",
 		"done": "Done",

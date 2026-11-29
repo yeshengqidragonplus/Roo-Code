@@ -24,6 +24,7 @@ import { editFileTool } from "../tools/EditFileTool"
 import { applyPatchTool } from "../tools/ApplyPatchTool"
 import { searchFilesTool } from "../tools/SearchFilesTool"
 import { executeCommandTool } from "../tools/ExecuteCommandTool"
+import { aimindRecallTool } from "../tools/AimindRecallTool"
 import { useMcpToolTool } from "../tools/UseMcpToolTool"
 import { accessMcpResourceTool } from "../tools/AccessMcpResourceTool"
 import { askFollowupQuestionTool } from "../tools/AskFollowupQuestionTool"
@@ -818,6 +819,13 @@ export async function presentAssistantMessage(cline: Task) {
 					break
 				case "execute_command":
 					await executeCommandTool.handle(cline, block as ToolUse<"execute_command">, {
+						askApproval,
+						handleError,
+						pushToolResult,
+					})
+					break
+				case "aimind_recall":
+					await aimindRecallTool.handle(cline, block as ToolUse<"aimind_recall">, {
 						askApproval,
 						handleError,
 						pushToolResult,

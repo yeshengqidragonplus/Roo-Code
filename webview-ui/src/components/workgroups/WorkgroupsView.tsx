@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import { useTranslation } from "react-i18next"
 
@@ -17,6 +17,15 @@ import {
 } from "@src/components/ui"
 import { vscode } from "@src/utils/vscode"
 
+type AimindSource = {
+	id: string
+	projectPath: string
+	kbPath: string
+	executablePath: string
+	executableSha256: string
+	modeSlug: string
+}
+
 const createSlug = (name: string, modes: ModeConfig[]) => {
 	const base =
 		name
@@ -31,7 +40,7 @@ const createSlug = (name: string, modes: ModeConfig[]) => {
 
 const WorkgroupsView = () => {
 	const { t } = useTranslation()
-	const { customModes } = useExtensionState()
+	const { customModes, cwd, currentTaskId } = useExtensionState()
 	const modes = useMemo(() => customModes ?? [], [customModes])
 	const coordinators = useMemo(() => modes.filter((mode) => mode.workgroup !== undefined), [modes])
 	const [selectedSlug, setSelectedSlug] = useState("")
@@ -42,6 +51,12 @@ const WorkgroupsView = () => {
 	const [reviewerModeSlug, setReviewerModeSlug] = useState("")
 	const [systemPrompt, setSystemPrompt] = useState("")
 	const [isPromptPreviewOpen, setIsPromptPreviewOpen] = useState(false)
+	const [aimindSources, setAimindSources] = useState<AimindSource[]>([])
+	const [aimindId, setAimindId] = useState("aimind")
+	const [aimindKb, setAimindKb] = useState("")
+	const [aimindExecutable, setAimindExecutable] = useState("")
+	const [aimindMode, setAimindMode] = useState("")
+	const aimindRequestId = useRef(0)
 
 	const coordinator = coordinators.find((mode) => mode.slug === selectedSlug)
 	const colleagues = coordinator?.workgroup?.colleagueSlugs ?? []
@@ -63,10 +78,23 @@ const WorkgroupsView = () => {
 	}, [coordinator])
 
 	useEffect(() => {
+		setAimindSources([])
+		vscode.postMessage({ type: "listAimindSources", requestId: String(++aimindRequestId.current) })
+	}, [cwd, currentTaskId])
+
+	useEffect(() => {
 		const handler = (event: MessageEvent) => {
 			if (event.data?.type === "systemPrompt" && event.data.text) {
 				setSystemPrompt(event.data.text)
 				setIsPromptPreviewOpen(true)
+			}
+			if (event.data?.type === "aimindSources" && event.data.requestId === String(aimindRequestId.current)) {
+				try {
+					const parsed: unknown = JSON.parse(event.data.text ?? "[]")
+					setAimindSources(Array.isArray(parsed) ? parsed : [])
+				} catch {
+					setAimindSources([])
+				}
 			}
 		}
 		window.addEventListener("message", handler)
@@ -331,6 +359,94 @@ const WorkgroupsView = () => {
 					</div>
 				</div>
 			)}
+			<div className="border-t border-vscode-descriptionForeground/20 pt-5 mt-6">
+				<div className="font-medium mb-2">{t("settings:aimindSources.title")}</div>
+				<p className="text-vscode-descriptionForeground mb-3">{t("settings:aimindSources.description")}</p>
+				<div className="space-y-2">
+					<Input
+						aria-label={t("settings:aimindSources.id")}
+						placeholder={t("settings:aimindSources.id")}
+						value={aimindId}
+						onChange={(event) => setAimindId(event.target.value)}
+					/>
+					<Input
+						aria-label={t("settings:aimindSources.kbPath")}
+						placeholder={t("settings:aimindSources.kbPath")}
+						value={aimindKb}
+						onChange={(event) => setAimindKb(event.target.value)}
+					/>
+					<Input
+						aria-label={t("settings:aimindSources.executablePath")}
+						placeholder={t("settings:aimindSources.executablePath")}
+						value={aimindExecutable}
+						onChange={(event) => setAimindExecutable(event.target.value)}
+					/>
+					<Select
+						value={aimindMode || "__none__"}
+						onValueChange={(value) => setAimindMode(value === "__none__" ? "" : value)}>
+						<SelectTrigger aria-label={t("settings:aimindSources.mode")} className="w-full">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="__none__">{t("settings:aimindSources.mode")}</SelectItem>
+							{modes
+								.filter((mode) => !mode.workgroup && mode.kind !== "workflow")
+								.map((mode) => (
+									<SelectItem key={mode.slug} value={mode.slug}>
+										{mode.name}
+									</SelectItem>
+								))}
+						</SelectContent>
+					</Select>
+					<Button
+						variant="secondary"
+						disabled={!aimindId || !aimindKb || !aimindExecutable || !aimindMode}
+						onClick={() =>
+							vscode.postMessage({
+								type: "authorizeAimindSource",
+								requestId: String(aimindRequestId.current),
+								text: JSON.stringify({
+									id: aimindId,
+									kbPath: aimindKb,
+									executablePath: aimindExecutable,
+									modeSlug: aimindMode,
+								}),
+							})
+						}>
+						{t("settings:aimindSources.authorize")}
+					</Button>
+					{aimindSources.length === 0 ? (
+						<p className="text-vscode-descriptionForeground">{t("settings:aimindSources.empty")}</p>
+					) : (
+						aimindSources.map((source) => (
+							<div key={source.id} className="rounded border border-vscode-input-border p-2 text-sm">
+								<div className="font-medium">
+									{source.id} · {source.modeSlug}
+								</div>
+								<div className="break-all text-vscode-descriptionForeground">{source.projectPath}</div>
+								<div className="break-all">{source.kbPath}</div>
+								<div className="break-all text-vscode-descriptionForeground">
+									{source.executablePath}
+								</div>
+								<div className="break-all text-vscode-descriptionForeground">
+									SHA-256: {source.executableSha256}
+								</div>
+								<Button
+									variant="secondary"
+									onClick={() =>
+										vscode.postMessage({
+											type: "removeAimindSource",
+											requestId: String(aimindRequestId.current),
+											text: JSON.stringify({ id: source.id, projectPath: source.projectPath }),
+										})
+									}>
+									{t("settings:aimindSources.remove")}
+								</Button>
+							</div>
+						))
+					)}
+				</div>
+			</div>
 			<div className="border-t border-vscode-descriptionForeground/20 pt-5 mt-6">
 				<div className="font-medium mb-2">命令与脚本信任白名单</div>
 				<p className="text-vscode-descriptionForeground mb-3">

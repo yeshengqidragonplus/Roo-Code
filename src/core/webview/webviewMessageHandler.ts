@@ -68,6 +68,7 @@ import { GetModelsOptions } from "../../shared/api"
 import { generateSystemPrompt } from "./generateSystemPrompt"
 import { resolveDefaultSaveUri, saveLastExportPath } from "../../utils/export"
 import { getCommand } from "../../utils/commands"
+import { authorizeAimindSource, listAimindSources, removeAimindSource } from "../knowledge/aimindSources"
 
 const ALLOWED_VSCODE_SETTINGS = new Set(["terminal.integrated.inheritEnv"])
 
@@ -521,6 +522,104 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 	}
 
 	switch (message.type) {
+		case "listAimindSources": {
+			try {
+				const project = await fs.realpath(getCurrentCwd())
+				await provider.postMessageToWebview({
+					type: "aimindSources",
+					requestId: message.requestId,
+					text: JSON.stringify(listAimindSources(provider.context.globalState, project)),
+				})
+			} catch {
+				await provider.postMessageToWebview({ type: "aimindSources", requestId: message.requestId, text: "[]" })
+			}
+			break
+		}
+		case "authorizeAimindSource": {
+			try {
+				const input: unknown = JSON.parse(message.text ?? "")
+				if (!input || typeof input !== "object" || Array.isArray(input))
+					throw new Error(t("tools:aimind.invalidAuthorization"))
+				const entry = input as Record<string, unknown>
+				if (
+					typeof entry.id !== "string" ||
+					typeof entry.kbPath !== "string" ||
+					typeof entry.executablePath !== "string" ||
+					typeof entry.modeSlug !== "string"
+				)
+					throw new Error(t("tools:aimind.missingAuthorization"))
+				const state = await provider.getState()
+				const mode = getModeBySlug(entry.modeSlug, state.customModes)
+				if (!mode || mode.workgroup || mode.kind === "workflow") throw new Error(t("tools:aimind.invalidMode"))
+				const source = await authorizeAimindSource(
+					provider.context.globalState,
+					getCurrentCwd(),
+					{
+						id: entry.id,
+						kbPath: entry.kbPath,
+						executablePath: entry.executablePath,
+						modeSlug: entry.modeSlug,
+					},
+					async (source) => {
+						const confirm = await vscode.window.showWarningMessage(
+							t("tools:aimind.confirmTitle"),
+							{
+								modal: true,
+								detail: t("tools:aimind.confirmDetail", {
+									project: source.projectPath,
+									modeName: mode.name,
+									modeSlug: source.modeSlug,
+									kb: source.kbPath,
+									executable: source.executablePath,
+									sha: source.executableSha256,
+								}),
+							},
+							t("tools:aimind.confirm"),
+						)
+						return confirm === t("tools:aimind.confirm")
+					},
+					async () => getCurrentCwd(),
+				)
+				if (!source) break
+				await provider.postMessageToWebview({
+					type: "aimindSources",
+					requestId: message.requestId,
+					text: JSON.stringify(listAimindSources(provider.context.globalState, source.projectPath)),
+				})
+			} catch (error) {
+				void vscode.window.showErrorMessage(
+					t("tools:aimind.authorizationFailed", {
+						message: error instanceof Error ? error.message : t("tools:aimind.unknown"),
+					}),
+				)
+			}
+			break
+		}
+		case "removeAimindSource": {
+			try {
+				const input: unknown = JSON.parse(message.text ?? "")
+				if (!input || typeof input !== "object" || Array.isArray(input))
+					throw new Error(t("tools:aimind.invalidSource"))
+				const entry = input as Record<string, unknown>
+				if (typeof entry.id !== "string" || typeof entry.projectPath !== "string")
+					throw new Error(t("tools:aimind.invalidSource"))
+				const project = await fs.realpath(getCurrentCwd())
+				if (project !== entry.projectPath) throw new Error(t("tools:aimind.projectChanged"))
+				await removeAimindSource(provider.context.globalState, project, entry.id)
+				await provider.postMessageToWebview({
+					type: "aimindSources",
+					requestId: message.requestId,
+					text: JSON.stringify(listAimindSources(provider.context.globalState, project)),
+				})
+			} catch (error) {
+				void vscode.window.showErrorMessage(
+					t("tools:aimind.revokeFailed", {
+						message: error instanceof Error ? error.message : t("tools:aimind.unknown"),
+					}),
+				)
+			}
+			break
+		}
 		case "openCommandTrustFile": {
 			const trustFilePath = path.join(getCurrentCwd(), ".roo", "command-trust.json")
 			await fs.mkdir(path.dirname(trustFilePath), { recursive: true })

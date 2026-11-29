@@ -726,6 +726,15 @@ export class NativeToolCallParser {
 			let usedLegacyFormat = false
 
 			switch (resolvedName) {
+				case "aimind_recall":
+					nativeArgs = {
+						source_id: args.source_id,
+						collection: args.collection,
+						tag: args.tag,
+						keyword: args.keyword,
+						limit: args.limit,
+					} as NativeArgsFor<TName>
+					break
 				case "read_file":
 					// Check for legacy format first: { files: [...] }
 					// Handle both array and stringified array (some models double-stringify)

@@ -85,6 +85,10 @@ export const toolParamNames = [
 	"line_count", // write_to_file truncation guard: declared total line count
 	"max_results", // web_search parameter
 	"allowed_domains", // web_search parameter
+	"source_id",
+	"collection",
+	"tag",
+	"keyword",
 ] as const
 
 export type ToolParamName = (typeof toolParamNames)[number]
@@ -96,6 +100,13 @@ export type ToolParamName = (typeof toolParamNames)[number]
 export type NativeToolArgs = {
 	access_mcp_resource: { server_name: string; uri: string }
 	read_file: import("@roo-code/types").ReadFileToolParams
+	aimind_recall: {
+		source_id?: string | null
+		collection?: string | null
+		tag?: string | null
+		keyword?: string | null
+		limit?: number | null
+	}
 	read_command_output: { artifact_id: string; search?: string; offset?: number; limit?: number }
 	attempt_completion: { result: string }
 	execute_command: { command: string; cwd?: string; timeout?: number | null }
@@ -274,6 +285,7 @@ export type ToolGroupConfig = {
 export const TOOL_DISPLAY_NAMES: Record<ToolName, string> = {
 	execute_command: "run commands",
 	read_file: "read files",
+	aimind_recall: "query an authorized AIMind knowledge base",
 	read_command_output: "read command output",
 	write_to_file: "write files",
 	apply_diff: "apply changes",
@@ -304,6 +316,7 @@ export const TOOL_DISPLAY_NAMES: Record<ToolName, string> = {
 export const TOOL_GROUPS: Record<ToolGroup, ToolGroupConfig> = {
 	read: {
 		tools: ["read_file", "search_files", "list_files", "codebase_search"],
+		customTools: ["aimind_recall"],
 	},
 	edit: {
 		tools: ["apply_diff", "write_to_file", "generate_image"],

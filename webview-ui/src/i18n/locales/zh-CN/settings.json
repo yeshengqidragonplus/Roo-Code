@@ -1,5 +1,16 @@
 {
 	"back": "返回任务视图",
+	"aimindSources": {
+		"title": "项目外 AIMind 知识源",
+		"description": "仅授信指定 Mode 使用指定程序的 recall 查询；命中时可能更新知识库热度。程序仍以当前用户权限运行，不是系统沙箱。请先在该 Mode 启用 AIMind 查询工具。",
+		"id": "知识源 ID（英文）",
+		"kbPath": "知识库绝对路径",
+		"executablePath": "AIMind 可执行程序绝对路径（Windows 请选择 .exe）",
+		"mode": "允许使用的 Mode",
+		"authorize": "检查并授权",
+		"remove": "撤销授权",
+		"empty": "当前项目没有已授权的知识源。"
+	},
 	"common": {
 		"save": "保存",
 		"done": "完成",

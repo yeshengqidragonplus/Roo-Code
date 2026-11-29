@@ -1,5 +1,9 @@
 {
 	"greeting": "Welcome to QCode!",
+	"aimindRecall": {
+		"title": "Query authorized AIMind knowledge base",
+		"warning": "The query may update knowledge-base hotness; the program does not run in an OS sandbox."
+	},
 	"sandboxMode": {
 		"tier": { "legacy": "Legacy approval", "sandbox": "Safety review", "full": "Rules and score" },
 		"enabled": "on",

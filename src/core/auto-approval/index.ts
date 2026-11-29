@@ -285,6 +285,9 @@ function checkSandboxApproval({
 		if (tool.tool === "updateTodoList" || tool.tool === "skill") {
 			return { decision: "approve" }
 		}
+		// The dedicated AIMind tool has already validated explicit, per-project
+		// user authorization. Legacy mode and a disabled tier still ask.
+		if (tool.tool === "aimindRecall") return { decision: "approve" }
 
 		// Mode switches and subtasks are low-risk orchestration in sandbox mode.
 		if (tool.tool === "switchMode" || ["newTask", "finishTask"].includes(tool.tool)) {

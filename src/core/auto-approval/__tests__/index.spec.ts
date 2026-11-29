@@ -22,6 +22,15 @@ async function decide(args: { state?: ApprovalState; ask: ClineAsk; text?: strin
 }
 
 describe("checkAutoApproval — zero-impact guarantee (manual / undefined mode)", () => {
+	it("requires manual approval for authorized AIMind queries in legacy mode", async () => {
+		expect(
+			await decide({
+				state: { autoApprovalEnabled: true, alwaysAllowReadOnly: true },
+				ask: "tool",
+				text: toolText("aimindRecall"),
+			}),
+		).toEqual({ decision: "ask" })
+	})
 	it("no state → ask (unchanged)", async () => {
 		expect(await checkAutoApproval({ state: undefined, ask: "tool", text: toolText("readFile") })).toEqual({
 			decision: "ask",
@@ -146,6 +155,18 @@ describe("full trust tier", () => {
 
 describe("checkAutoApproval — sandbox mode (L1)", () => {
 	const sandbox: ApprovalState = { autoApprovalMode: "sandbox" }
+	it("automatically approves an already-authorized structured AIMind query", async () => {
+		expect(await decide({ state: sandbox, ask: "tool", text: toolText("aimindRecall") })).toEqual({
+			decision: "approve",
+		})
+		expect(
+			await decide({
+				state: { autoApprovalTier: "full", autoApprovalTierEnabled: false },
+				ask: "tool",
+				text: toolText("aimindRecall"),
+			}),
+		).toEqual({ decision: "ask" })
+	})
 
 	it("does not require autoApprovalEnabled (the mode is the enablement)", async () => {
 		const result = await decide({

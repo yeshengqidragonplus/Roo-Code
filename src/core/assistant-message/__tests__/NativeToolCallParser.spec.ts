@@ -7,6 +7,16 @@ describe("NativeToolCallParser", () => {
 	})
 
 	describe("parseToolCall", () => {
+		it("parses structured AIMind recall parameters without shell commands", () => {
+			const args = { source_id: "library", collection: null, tag: "unity", keyword: "纹理", limit: 5 }
+			const result = NativeToolCallParser.parseToolCall({
+				id: "call_aimind",
+				name: "aimind_recall",
+				arguments: JSON.stringify(args),
+			})
+			expect(result?.type).toBe("tool_use")
+			if (result?.type === "tool_use") expect(result.nativeArgs).toEqual(args)
+		})
 		describe("read_file tool", () => {
 			it("should parse minimal single-file read_file args", () => {
 				const toolCall = {
