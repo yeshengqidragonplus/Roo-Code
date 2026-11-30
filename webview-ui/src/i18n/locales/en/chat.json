@@ -5,13 +5,20 @@
 		"warning": "The query may update knowledge-base hotness; the program does not run in an OS sandbox."
 	},
 	"sandboxMode": {
-		"tier": { "legacy": "Legacy approval", "sandbox": "Safety review", "full": "Rules and score" },
+		"tier": {
+			"legacy": "Legacy approval",
+			"sandbox": "Safety review",
+			"full": "Rules and score",
+			"unrestricted": "High trust (rm and Git force push check)"
+		},
 		"enabled": "on",
 		"disabled": "off",
 		"chooseTier": "Choose approval tier",
 		"tierTooltip": "{{tier}}: {{state}}. Left-click to toggle; right-click to choose a tier.",
 		"fullWarning": "Rules and scores are not OS isolation. Commands run as your current user. Uncertain operations wait for approval; rules and models can miss risks. Protect the remote repository against force pushes. This setting affects other projects and sessions.",
 		"confirmFull": "I understand; enable rules and score",
+		"unrestrictedWarning": "High trust automatically allows outside-project and protected file access, MCP, and most commands without a safety score. Checks for rm and Git force push are textual and can be bypassed by scripts, aliases, indirect calls and other deletion methods; unreadable or uncertain scripts still require approval. This is not OS isolation: programs run as your user and can delete files, leak data or modify the system. This setting affects other projects and sessions.",
+		"confirmUnrestricted": "I understand; enable high trust",
 		"minimumScore": "Minimum workgroup safety score",
 		"on": "Sandbox: On",
 		"off": "Sandbox: Off",

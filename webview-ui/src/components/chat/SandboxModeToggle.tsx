@@ -1,5 +1,5 @@
 import React from "react"
-import { Shield, ShieldAlert, ShieldCheck } from "lucide-react"
+import { Shield, ShieldAlert, ShieldCheck, ShieldOff } from "lucide-react"
 
 import { vscode } from "@/utils/vscode"
 import { cn } from "@/lib/utils"
@@ -8,7 +8,7 @@ import { useAppTranslation } from "@/i18n/TranslationContext"
 import { Popover, PopoverContent, PopoverTrigger, StandardTooltip } from "@/components/ui"
 import { useRooPortal } from "@/components/ui/hooks/useRooPortal"
 
-type ApprovalTier = "legacy" | "sandbox" | "full"
+type ApprovalTier = "legacy" | "sandbox" | "full" | "unrestricted"
 
 export const SandboxModeToggle = ({ forced = false }: { forced?: boolean }) => {
 	const { t } = useAppTranslation()
@@ -21,6 +21,7 @@ export const SandboxModeToggle = ({ forced = false }: { forced?: boolean }) => {
 	} = useExtensionState()
 	const [open, setOpen] = React.useState(false)
 	const [confirmFull, setConfirmFull] = React.useState(false)
+	const [confirmUnrestricted, setConfirmUnrestricted] = React.useState(false)
 	const portalContainer = useRooPortal("roo-portal")
 	const tier = autoApprovalTier ?? (forced || autoApprovalMode === "sandbox" ? "sandbox" : "legacy")
 	const enabled = tier === "legacy" ? !!autoApprovalEnabled : autoApprovalTierEnabled !== false
@@ -30,12 +31,19 @@ export const SandboxModeToggle = ({ forced = false }: { forced?: boolean }) => {
 		autoApprovalMinSafetyScore?: number
 	}) => vscode.postMessage({ type: "updateSettings", updatedSettings })
 	const select = (value: ApprovalTier) => {
+		if (value === "unrestricted" && tier !== "unrestricted" && !confirmUnrestricted) {
+			setConfirmFull(false)
+			setConfirmUnrestricted(true)
+			return
+		}
 		if (value === "full" && tier !== "full" && !confirmFull) {
+			setConfirmUnrestricted(false)
 			setConfirmFull(true)
 			return
 		}
 		update({ autoApprovalTier: value, autoApprovalTierEnabled: true })
 		setConfirmFull(false)
+		setConfirmUnrestricted(false)
 		setOpen(false)
 	}
 	const toggle = () => {
@@ -45,7 +53,8 @@ export const SandboxModeToggle = ({ forced = false }: { forced?: boolean }) => {
 			update({ autoApprovalTier: tier, autoApprovalTierEnabled: !enabled })
 		}
 	}
-	const Icon = tier === "full" ? ShieldAlert : tier === "sandbox" ? ShieldCheck : Shield
+	const Icon =
+		tier === "unrestricted" ? ShieldOff : tier === "full" ? ShieldAlert : tier === "sandbox" ? ShieldCheck : Shield
 	const label = t("chat:sandboxMode.tierTooltip", {
 		tier: t(`chat:sandboxMode.tier.${tier}`),
 		state: t(enabled ? "chat:sandboxMode.enabled" : "chat:sandboxMode.disabled"),
@@ -56,7 +65,10 @@ export const SandboxModeToggle = ({ forced = false }: { forced?: boolean }) => {
 			open={open}
 			onOpenChange={(value) => {
 				setOpen(value)
-				if (!value) setConfirmFull(false)
+				if (!value) {
+					setConfirmFull(false)
+					setConfirmUnrestricted(false)
+				}
 			}}>
 			<StandardTooltip content={label}>
 				<PopoverTrigger asChild>
@@ -76,7 +88,7 @@ export const SandboxModeToggle = ({ forced = false }: { forced?: boolean }) => {
 							"relative inline-flex items-center justify-center bg-transparent border-none p-1.5 rounded-md min-w-[28px] min-h-[28px] hover:bg-[rgba(255,255,255,0.03)] focus:outline-none focus-visible:ring-1 focus-visible:ring-vscode-focusBorder cursor-pointer",
 							!enabled
 								? "text-vscode-foreground opacity-50"
-								: tier === "full"
+								: tier === "full" || tier === "unrestricted"
 									? "text-red-400"
 									: tier === "sandbox"
 										? "text-amber-400"
@@ -92,7 +104,7 @@ export const SandboxModeToggle = ({ forced = false }: { forced?: boolean }) => {
 				className="w-72 p-2"
 				onOpenAutoFocus={(event) => event.preventDefault()}>
 				<div className="flex flex-col gap-1" role="group" aria-label={t("chat:sandboxMode.chooseTier")}>
-					{(["legacy", "sandbox", "full"] as const).map((value) => (
+					{(["legacy", "sandbox", "full", "unrestricted"] as const).map((value) => (
 						<button
 							key={value}
 							type="button"
@@ -131,6 +143,17 @@ export const SandboxModeToggle = ({ forced = false }: { forced?: boolean }) => {
 							className="rounded bg-vscode-button-background px-2 py-1 text-vscode-button-foreground"
 							onClick={() => select("full")}>
 							{t("chat:sandboxMode.confirmFull")}
+						</button>
+					</div>
+				)}
+				{confirmUnrestricted && (
+					<div className="mt-2 text-sm text-vscode-foreground">
+						<p>{t("chat:sandboxMode.unrestrictedWarning")}</p>
+						<button
+							type="button"
+							className="rounded bg-vscode-button-background px-2 py-1 text-vscode-button-foreground"
+							onClick={() => select("unrestricted")}>
+							{t("chat:sandboxMode.confirmUnrestricted")}
 						</button>
 					</div>
 				)}

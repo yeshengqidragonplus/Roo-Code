@@ -100,6 +100,38 @@ describe("checkAutoApproval — zero-impact guarantee (manual / undefined mode)"
 	})
 })
 
+describe("unrestricted tier", () => {
+	const unrestricted = { autoApprovalTier: "unrestricted", autoApprovalTierEnabled: true }
+	it("routes commands to captured evidence and leaves questions to the user", async () => {
+		expect(await decide({ state: unrestricted, ask: "command", text: "python --version" })).toEqual({
+			decision: "ask",
+		})
+		expect(await decide({ state: unrestricted, ask: "followup" })).toEqual({ decision: "ask" })
+	})
+	it("allows tool and MCP requests even outside the project or protected", async () => {
+		expect(
+			await decide({
+				state: unrestricted,
+				ask: "tool",
+				text: toolText("editedExistingFile", { isOutsideWorkspace: true }),
+				isProtected: true,
+			}),
+		).toEqual({ decision: "approve" })
+		expect(await decide({ state: unrestricted, ask: "use_mcp_server", text: "{}" })).toEqual({
+			decision: "approve",
+		})
+	})
+	it("asks when disabled", async () => {
+		expect(
+			await decide({
+				state: { ...unrestricted, autoApprovalTierEnabled: false },
+				ask: "tool",
+				text: toolText("readFile"),
+			}),
+		).toEqual({ decision: "ask" })
+	})
+})
+
 describe("full trust tier", () => {
 	const full = { autoApprovalTier: "full", autoApprovalTierEnabled: true }
 	it.each([

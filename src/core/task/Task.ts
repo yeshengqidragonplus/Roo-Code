@@ -164,6 +164,7 @@ import { getMessagesSinceLastSummary, summarizeConversation, getEffectiveApiHist
 import { MessageQueueService } from "../message-queue/MessageQueueService"
 import { AutoApprovalHandler, checkAutoApproval } from "../auto-approval"
 import { assessRuleCommand, parseCommandSafetyScore } from "../auto-approval/ruleApproval"
+import { assessUnrestrictedCommand } from "../auto-approval/unrestrictedApproval"
 import { isUnprotectedProjectPath } from "../auto-approval/projectPath"
 import { isCommandTrusted, trustCommand } from "../auto-approval/commandTrustStore"
 import { MessageManager } from "../message-manager"
@@ -1476,7 +1477,14 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			workgroupCommandTrusted !== true
 				? ({ decision: "ask" } as const)
 				: calculatedApproval
-		if (tierEnabled && effectiveTier !== "legacy" && type === "tool" && approval.decision === "approve" && text) {
+		if (
+			tierEnabled &&
+			effectiveTier !== "legacy" &&
+			effectiveTier !== "unrestricted" &&
+			type === "tool" &&
+			approval.decision === "approve" &&
+			text
+		) {
 			try {
 				const tool = JSON.parse(text) as {
 					tool?: string
@@ -1527,6 +1535,46 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			}
 		}
 		let ruleSnapshot: Awaited<ReturnType<typeof prepareReviewerEvidence>>
+		if (tierEnabled && effectiveTier === "unrestricted" && type === "command") {
+			const snapshot = text && commandCwd ? await prepareReviewerEvidence(text, commandCwd, this.cwd) : undefined
+			ruleSnapshot = snapshot
+			const assessment = assessUnrestrictedCommand(snapshot)
+			let allowed = assessment.allowed && !!snapshot && (await isCommandSnapshotUnchanged(snapshot))
+			let reason = allowed
+				? assessment.reason
+				: assessment.allowed
+					? "工作目录或脚本发生变化，请人工检查。"
+					: assessment.reason
+			if (allowed) {
+				try {
+					const latest = await provider?.getState()
+					if (
+						!latest ||
+						latest.autoApprovalTier !== "unrestricted" ||
+						latest.autoApprovalTierEnabled === false
+					) {
+						allowed = false
+						reason = "审批档位发生变化，请人工检查。"
+					}
+				} catch {
+					allowed = false
+					reason = "无法确认审批档位，请人工检查。"
+				}
+			}
+			approval = allowed ? { decision: "approve" } : { decision: "ask" }
+			const message = this.findMessageByTimestamp(askTs)
+			if (
+				message?.ask === "command" &&
+				this.askResponse === undefined &&
+				this.activeReviewerAsk === reviewerAskToken &&
+				this.lastMessageTs === askTs &&
+				!this.abort
+			) {
+				message.commandReview = { status: allowed ? "allow" : "wait", reason }
+				await this.updateClineMessage(message)
+				await this.saveClineMessages()
+			}
+		}
 		if (tierEnabled && effectiveTier === "full" && type === "command") {
 			const snapshot = text && commandCwd ? await prepareReviewerEvidence(text, commandCwd, this.cwd) : undefined
 			ruleSnapshot = snapshot
@@ -1835,14 +1883,20 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			}
 		}
 
-		if (tierEnabled && effectiveTier === "full" && type === "command" && approval.decision === "approve") {
+		if (
+			tierEnabled &&
+			(effectiveTier === "full" || effectiveTier === "unrestricted") &&
+			type === "command" &&
+			approval.decision === "approve"
+		) {
 			try {
 				const latest = await provider?.getState()
 				if (
 					!latest ||
-					latest.autoApprovalTier !== "full" ||
+					latest.autoApprovalTier !== effectiveTier ||
 					latest.autoApprovalTierEnabled === false ||
-					(latest.autoApprovalMinSafetyScore ?? 2) !== (state?.autoApprovalMinSafetyScore ?? 2) ||
+					(effectiveTier === "full" &&
+						(latest.autoApprovalMinSafetyScore ?? 2) !== (state?.autoApprovalMinSafetyScore ?? 2)) ||
 					!ruleSnapshot ||
 					!(await isCommandSnapshotUnchanged(ruleSnapshot))
 				) {

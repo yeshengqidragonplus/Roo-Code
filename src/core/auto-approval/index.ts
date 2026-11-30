@@ -66,6 +66,12 @@ export async function checkAutoApproval({
 	if (state?.autoApprovalTier && state.autoApprovalTier !== "legacy" && state.autoApprovalTierEnabled === false) {
 		return { decision: "ask" }
 	}
+	if (state?.autoApprovalTier === "unrestricted" && state.autoApprovalTierEnabled !== false) {
+		// Commands are checked against captured evidence in Task; questions and
+		// control-flow asks must still wait for the user.
+		if (ask === "tool" || ask === "use_mcp_server") return { decision: "approve" }
+		return { decision: "ask" }
+	}
 
 	if (state?.autoApprovalTier === "full" && state.autoApprovalTierEnabled !== false) {
 		// Commands must be evaluated by Task using captured evidence and, in a

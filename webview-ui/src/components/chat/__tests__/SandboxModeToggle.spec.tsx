@@ -70,4 +70,17 @@ describe("SandboxModeToggle", () => {
 			updatedSettings: { autoApprovalMinSafetyScore: 1 },
 		})
 	})
+
+	it("requires a separate explicit warning confirmation for high trust", () => {
+		render(<SandboxModeToggle forced />)
+		fireEvent.contextMenu(screen.getByRole("button", { name: "chat:sandboxMode.tierTooltip" }))
+		fireEvent.click(screen.getByText("chat:sandboxMode.tier.unrestricted", { exact: false }))
+		expect(postMessage).not.toHaveBeenCalled()
+		expect(screen.getByText("chat:sandboxMode.unrestrictedWarning")).toBeInTheDocument()
+		fireEvent.click(screen.getByText("chat:sandboxMode.confirmUnrestricted"))
+		expect(postMessage).toHaveBeenCalledWith({
+			type: "updateSettings",
+			updatedSettings: { autoApprovalTier: "unrestricted", autoApprovalTierEnabled: true },
+		})
+	})
 })

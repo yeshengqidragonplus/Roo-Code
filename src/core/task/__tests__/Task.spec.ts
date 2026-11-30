@@ -202,6 +202,126 @@ describe("Cline", () => {
 	let mockOutputChannel: any
 	let mockExtensionContext: vscode.ExtensionContext
 
+	it.each([false, true])(
+		"high trust runs a checked command without a model score (workgroup=%s)",
+		async (workgroup) => {
+			const task = new Task({
+				provider: mockProvider,
+				apiConfiguration: mockApiConfig,
+				task: "test",
+				startTask: false,
+			})
+			vi.spyOn(mockProvider, "getState").mockResolvedValue({
+				autoApprovalTier: "unrestricted",
+				autoApprovalTierEnabled: true,
+			} as never)
+			vi.spyOn(task as any, "isWorkgroupMode").mockResolvedValue(workgroup)
+			vi.spyOn(task, "getTaskMode").mockResolvedValue(workgroup ? "team" : "code")
+			vi.spyOn(task as any, "addToClineMessages").mockImplementation(async (message: any) => {
+				task.clineMessages.push(message)
+			})
+			vi.spyOn(task as any, "updateClineMessage").mockResolvedValue(undefined)
+			vi.spyOn(task as any, "saveClineMessages").mockResolvedValue(undefined)
+			const command = "python --version"
+			const review = vi
+				.spyOn(reviewer, "prepareReviewerEvidence")
+				.mockResolvedValue({ command, cwd: task.cwd, cwdRealPath: task.cwd })
+			const unchanged = vi.spyOn(reviewer, "isCommandSnapshotUnchanged").mockResolvedValue(true)
+			expect((await task.ask("command", command, false, undefined, false, task.cwd)).response).toBe(
+				"yesButtonClicked",
+			)
+			expect(task.clineMessages.at(-1)?.commandReview?.status).toBe("allow")
+			review.mockRestore()
+			unchanged.mockRestore()
+		},
+	)
+
+	it.each(["rm file", "git push --force"])("high trust waits for manual approval of %s", async (command) => {
+		const task = new Task({
+			provider: mockProvider,
+			apiConfiguration: mockApiConfig,
+			task: "test",
+			startTask: false,
+		})
+		vi.spyOn(mockProvider, "getState").mockResolvedValue({
+			autoApprovalTier: "unrestricted",
+			autoApprovalTierEnabled: true,
+		} as never)
+		vi.spyOn(task as any, "isWorkgroupMode").mockResolvedValue(false)
+		vi.spyOn(task as any, "addToClineMessages").mockImplementation(async (message: any) => {
+			task.clineMessages.push(message)
+		})
+		vi.spyOn(task as any, "updateClineMessage").mockResolvedValue(undefined)
+		vi.spyOn(task as any, "saveClineMessages").mockResolvedValue(undefined)
+		const review = vi
+			.spyOn(reviewer, "prepareReviewerEvidence")
+			.mockResolvedValue({ command, cwd: task.cwd, cwdRealPath: task.cwd })
+		let started!: () => void
+		const waiting = new Promise<void>((resolve) => {
+			started = resolve
+		})
+		vi.mocked(pWaitFor).mockImplementationOnce(async (predicate) => {
+			started()
+			for (let i = 0; i < 200; i++) {
+				if (predicate()) return
+				await new Promise((resolve) => setTimeout(resolve, 2))
+			}
+			throw new Error("response was not received")
+		})
+		const pending = task.ask("command", command, false, undefined, false, task.cwd)
+		await waiting
+		expect(task.clineMessages.at(-1)?.commandReview?.status).toBe("wait")
+		task.handleWebviewAskResponse("yesButtonClicked")
+		expect((await pending).response).toBe("yesButtonClicked")
+		review.mockRestore()
+	})
+
+	it("high trust does not auto-approve if a captured script changes", async () => {
+		const task = new Task({
+			provider: mockProvider,
+			apiConfiguration: mockApiConfig,
+			task: "test",
+			startTask: false,
+		})
+		vi.spyOn(mockProvider, "getState").mockResolvedValue({
+			autoApprovalTier: "unrestricted",
+			autoApprovalTierEnabled: true,
+		} as never)
+		vi.spyOn(task as any, "isWorkgroupMode").mockResolvedValue(false)
+		vi.spyOn(task as any, "addToClineMessages").mockImplementation(async (message: any) => {
+			task.clineMessages.push(message)
+		})
+		vi.spyOn(task as any, "updateClineMessage").mockResolvedValue(undefined)
+		vi.spyOn(task as any, "saveClineMessages").mockResolvedValue(undefined)
+		const command = "python test.py"
+		const review = vi
+			.spyOn(reviewer, "prepareReviewerEvidence")
+			.mockResolvedValue({ command, cwd: task.cwd, cwdRealPath: task.cwd })
+		const unchanged = vi
+			.spyOn(reviewer, "isCommandSnapshotUnchanged")
+			.mockResolvedValueOnce(true)
+			.mockResolvedValueOnce(false)
+		let started!: () => void
+		const waiting = new Promise<void>((resolve) => {
+			started = resolve
+		})
+		vi.mocked(pWaitFor).mockImplementationOnce(async (predicate) => {
+			started()
+			for (let i = 0; i < 200; i++) {
+				if (predicate()) return
+				await new Promise((resolve) => setTimeout(resolve, 2))
+			}
+			throw new Error("response was not received")
+		})
+		const pending = task.ask("command", command, false, undefined, false, task.cwd)
+		await waiting
+		expect(task.clineMessages.at(-1)?.commandReview?.status).toBe("wait")
+		task.handleWebviewAskResponse("yesButtonClicked")
+		expect((await pending).response).toBe("yesButtonClicked")
+		review.mockRestore()
+		unchanged.mockRestore()
+	})
+
 	it.each([false, true])("uses rule checks in a normal or workgroup session (workgroup=%s)", async (workgroup) => {
 		const task = new Task({
 			provider: mockProvider,

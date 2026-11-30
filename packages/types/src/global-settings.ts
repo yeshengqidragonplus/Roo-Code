@@ -118,7 +118,7 @@ export const globalSettingsSchema = z.object({
 	 */
 	autoApprovalMode: z.enum(["manual", "sandbox"]).optional(),
 	/** Explicit approval tier. Undefined preserves the pre-tier workgroup behavior. */
-	autoApprovalTier: z.enum(["legacy", "sandbox", "full"]).optional(),
+	autoApprovalTier: z.enum(["legacy", "sandbox", "full", "unrestricted"]).optional(),
 	autoApprovalTierEnabled: z.boolean().optional(),
 	/** Minimum self-assessed score required in rule-based workgroup approval. */
 	autoApprovalMinSafetyScore: z.number().int().min(0).max(2).optional(),
