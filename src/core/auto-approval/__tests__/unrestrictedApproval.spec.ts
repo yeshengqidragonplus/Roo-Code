@@ -1,5 +1,7 @@
 import { assessUnrestrictedCommand } from "../unrestrictedApproval"
-import { prepareReviewerEvidence, type CommandReviewSnapshot } from "../reviewer"
+import type { CommandReviewSnapshot } from "../reviewer"
+import { isCommandSnapshotUnchanged } from "../reviewer"
+import { prepareUnrestrictedEvidence } from "../unrestrictedEvidence"
 import fs from "fs/promises"
 import os from "os"
 import path from "path"
@@ -47,27 +49,86 @@ describe("high trust command checks", () => {
 			assessUnrestrictedCommand({ ...snapshot("python test.py"), autoApprovalBlockedReason: "脚本无法读取" }),
 		).toEqual({ allowed: false, reason: "脚本无法读取" })
 	})
-	it("allows complex inline commands without apparent script operands, but not unverified script references", () => {
-		const reason = "命令包含无法可靠解析的 shell 展开、嵌套引号或语法。 必须人工检查。"
-		expect(
-			assessUnrestrictedCommand({
-				...snapshot('powershell -Command "foreach($x in $items){ echo $x }"'),
-				autoApprovalBlockedReason: reason,
-			}).allowed,
-		).toBe(true)
-		expect(
-			assessUnrestrictedCommand({
-				...snapshot('powershell -Command "python task.py; echo $x"'),
-				autoApprovalBlockedReason: reason,
-			}).allowed,
-		).toBe(false)
-	})
-	it("handles a complex PowerShell expression through the real evidence collector", async () => {
+	it("handles complex PowerShell and Python inline code without requiring script capture", async () => {
 		const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "qcode-high-trust-"))
 		try {
-			const command = `powershell -NoProfile -Command "foreach($t in @('a','b')) { Write-Host $t }"`
-			const evidence = await prepareReviewerEvidence(command, cwd, cwd)
-			expect(assessUnrestrictedCommand(evidence).allowed).toBe(true)
+			const commands = [
+				`powershell -NoProfile -Command "foreach($t in @('a','b')) { Write-Host $t }"`,
+				`powershell -NoProfile -Command "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $env:PYTHONUTF8='1'; python -c \\"import json; sl=json.load(open('01_info/il2cpp_meta/dump/stringliteral.json',encoding='utf-8')); [print(s['value']) for s in sl if 'alv' in s['value'].lower() or 'hpg' in s['value'].lower() or 'high_value' in s['value'].lower()]\\""`,
+				`cd tools && echo hello`,
+			]
+			for (const command of commands) {
+				const evidence = await prepareUnrestrictedEvidence(command, cwd)
+				expect(assessUnrestrictedCommand(evidence)).toMatchObject({ allowed: true })
+				expect(evidence?.scripts).toEqual([])
+			}
+			expect(
+				assessUnrestrictedCommand(
+					await prepareUnrestrictedEvidence(`python -c "import os; os.system('rm x')"`, cwd),
+				).allowed,
+			).toBe(false)
+			expect(
+				assessUnrestrictedCommand(
+					await prepareUnrestrictedEvidence(`python -c "print('git push --force')"`, cwd),
+				).allowed,
+			).toBe(false)
+		} finally {
+			await fs.rm(cwd, { recursive: true, force: true })
+		}
+	})
+	it("captures explicit scripts, blocks unreadable scripts, and detects subsequent changes", async () => {
+		const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "qcode-high-trust-"))
+		try {
+			await fs.writeFile(path.join(cwd, "safe.py"), "print('hello')")
+			await fs.writeFile(path.join(cwd, "unsafe.py"), "import os\nos.system('rm file')")
+			await fs.writeFile(path.join(cwd, "safe script.py"), "print('hello')")
+			await fs.writeFile(path.join(cwd, "script-without-extension"), "print('hello')")
+			await fs.mkdir(path.join(cwd, "tools"))
+			await fs.writeFile(path.join(cwd, "tools", "safe.py"), "print('safe')")
+			await fs.writeFile(path.join(cwd, "danger.bat"), "git push --force")
+			const safe = await prepareUnrestrictedEvidence("python safe.py", cwd)
+			expect(safe?.scripts).toHaveLength(1)
+			expect(assessUnrestrictedCommand(safe).allowed).toBe(true)
+			expect(await isCommandSnapshotUnchanged(safe!)).toBe(true)
+			await fs.writeFile(path.join(cwd, "safe.py"), "print('changed')")
+			expect(await isCommandSnapshotUnchanged(safe!)).toBe(false)
+			const multiple = await prepareUnrestrictedEvidence("python safe.py && python unsafe.py", cwd)
+			expect(multiple?.scripts).toHaveLength(2)
+			expect(assessUnrestrictedCommand(multiple).reason).toContain("rm")
+			const missing = await prepareUnrestrictedEvidence("python missing.py", cwd)
+			expect(assessUnrestrictedCommand(missing)).toMatchObject({
+				allowed: false,
+				reason: expect.stringContaining("missing.py"),
+			})
+			expect((await prepareUnrestrictedEvidence('python "safe script.py"', cwd))?.scripts).toHaveLength(1)
+			expect((await prepareUnrestrictedEvidence("python script-without-extension", cwd))?.scripts).toHaveLength(1)
+			expect(
+				assessUnrestrictedCommand(await prepareUnrestrictedEvidence("python missing-without-extension", cwd))
+					.allowed,
+			).toBe(false)
+			expect(
+				assessUnrestrictedCommand(
+					await prepareUnrestrictedEvidence(
+						`powershell -Command "python -c \\"print(1)\\"; python missing.py"`,
+						cwd,
+					),
+				).allowed,
+			).toBe(false)
+			expect(
+				assessUnrestrictedCommand(await prepareUnrestrictedEvidence("python --version && echo ok", cwd))
+					.allowed,
+			).toBe(true)
+			expect(
+				assessUnrestrictedCommand(await prepareUnrestrictedEvidence("cd tools && python safe.py", cwd)).allowed,
+			).toBe(true)
+			expect(
+				assessUnrestrictedCommand(
+					await prepareUnrestrictedEvidence("cd tools && cd other && python safe.py", cwd),
+				).allowed,
+			).toBe(false)
+			expect(assessUnrestrictedCommand(await prepareUnrestrictedEvidence("cmd /c danger.bat", cwd)).allowed).toBe(
+				false,
+			)
 		} finally {
 			await fs.rm(cwd, { recursive: true, force: true })
 		}

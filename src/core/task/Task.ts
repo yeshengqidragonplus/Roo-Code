@@ -165,6 +165,7 @@ import { MessageQueueService } from "../message-queue/MessageQueueService"
 import { AutoApprovalHandler, checkAutoApproval } from "../auto-approval"
 import { assessRuleCommand, parseCommandSafetyScore } from "../auto-approval/ruleApproval"
 import { assessUnrestrictedCommand } from "../auto-approval/unrestrictedApproval"
+import { prepareUnrestrictedEvidence } from "../auto-approval/unrestrictedEvidence"
 import { isUnprotectedProjectPath } from "../auto-approval/projectPath"
 import { isCommandTrusted, trustCommand } from "../auto-approval/commandTrustStore"
 import { MessageManager } from "../message-manager"
@@ -1536,7 +1537,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		}
 		let ruleSnapshot: Awaited<ReturnType<typeof prepareReviewerEvidence>>
 		if (tierEnabled && effectiveTier === "unrestricted" && type === "command") {
-			const snapshot = text && commandCwd ? await prepareReviewerEvidence(text, commandCwd, this.cwd) : undefined
+			const snapshot = text && commandCwd ? await prepareUnrestrictedEvidence(text, commandCwd) : undefined
 			ruleSnapshot = snapshot
 			const assessment = assessUnrestrictedCommand(snapshot)
 			let allowed = assessment.allowed && !!snapshot && (await isCommandSnapshotUnchanged(snapshot))

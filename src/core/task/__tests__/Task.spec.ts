@@ -24,6 +24,7 @@ vi.mock("delay", () => ({
 import delay from "delay"
 import pWaitFor from "p-wait-for"
 import * as reviewer from "../../auto-approval/reviewer"
+import * as unrestrictedEvidence from "../../auto-approval/unrestrictedEvidence"
 import * as autoApproval from "../../auto-approval"
 import * as commandTrustStore from "../../auto-approval/commandTrustStore"
 
@@ -224,7 +225,7 @@ describe("Cline", () => {
 			vi.spyOn(task as any, "saveClineMessages").mockResolvedValue(undefined)
 			const command = "python --version"
 			const review = vi
-				.spyOn(reviewer, "prepareReviewerEvidence")
+				.spyOn(unrestrictedEvidence, "prepareUnrestrictedEvidence")
 				.mockResolvedValue({ command, cwd: task.cwd, cwdRealPath: task.cwd })
 			const unchanged = vi.spyOn(reviewer, "isCommandSnapshotUnchanged").mockResolvedValue(true)
 			expect((await task.ask("command", command, false, undefined, false, task.cwd)).response).toBe(
@@ -254,7 +255,7 @@ describe("Cline", () => {
 		vi.spyOn(task as any, "updateClineMessage").mockResolvedValue(undefined)
 		vi.spyOn(task as any, "saveClineMessages").mockResolvedValue(undefined)
 		const review = vi
-			.spyOn(reviewer, "prepareReviewerEvidence")
+			.spyOn(unrestrictedEvidence, "prepareUnrestrictedEvidence")
 			.mockResolvedValue({ command, cwd: task.cwd, cwdRealPath: task.cwd })
 		let started!: () => void
 		const waiting = new Promise<void>((resolve) => {
@@ -295,7 +296,7 @@ describe("Cline", () => {
 		vi.spyOn(task as any, "saveClineMessages").mockResolvedValue(undefined)
 		const command = "python test.py"
 		const review = vi
-			.spyOn(reviewer, "prepareReviewerEvidence")
+			.spyOn(unrestrictedEvidence, "prepareUnrestrictedEvidence")
 			.mockResolvedValue({ command, cwd: task.cwd, cwdRealPath: task.cwd })
 		const unchanged = vi
 			.spyOn(reviewer, "isCommandSnapshotUnchanged")
