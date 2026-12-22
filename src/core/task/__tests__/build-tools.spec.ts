@@ -47,6 +47,27 @@ describe("buildNativeToolsArrayWithRestrictions - per-server mode visibility", (
 		{ name: "docs-server", toolNames: ["search"] },
 	])
 
+	it.each([false, true])(
+		"omits switching from tools and suggestions without targets (all=%s)",
+		async (includeAllToolsWithRestrictions) => {
+			const result = await buildNativeToolsArrayWithRestrictions({
+				provider: makeProvider(mcpHub),
+				cwd: "/test",
+				mode: "code",
+				customModes: undefined,
+				experiments: undefined,
+				apiConfiguration: undefined,
+				includeAllToolsWithRestrictions,
+			})
+			expect(getToolNames(result.tools as any)).not.toContain("switch_mode")
+			const followup = result.tools.find(
+				(tool) => "function" in tool && tool.function.name === "ask_followup_question",
+			)
+			expect(followup).toBeDefined()
+			expect(JSON.stringify(followup)).not.toContain('"mode"')
+		},
+	)
+
 	it("excludes hidden server tools from the default filtered tools array", async () => {
 		const result = await buildNativeToolsArrayWithRestrictions({
 			provider: makeProvider(mcpHub),

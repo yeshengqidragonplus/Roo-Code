@@ -1,5 +1,13 @@
 {
 	"back": "返回任务视图",
+	"modeSwitching": {
+		"title": "模型可切换的模式（MODES）",
+		"help": "只将勾选的模式写入系统提示词。默认不选，不生成 MODES，也不提供 switch_mode。手动切换和群组委派不受影响。",
+		"builtin": " 为内置模式应用选择将创建全局自定义覆盖。",
+		"select": "选择模式",
+		"clear": "清空",
+		"apply": "应用"
+	},
 	"aimindSources": {
 		"title": "项目外 AIMind 知识源",
 		"description": "仅授信指定 Mode 使用指定程序的 recall 查询；命中时可能更新知识库热度。程序仍以当前用户权限运行，不是系统沙箱。请先在该 Mode 启用 AIMind 查询工具。",

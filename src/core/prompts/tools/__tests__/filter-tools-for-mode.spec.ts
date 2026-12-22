@@ -4,6 +4,16 @@ import type OpenAI from "openai"
 
 import type { McpHub } from "../../../../services/mcp/McpHub"
 import { filterMcpToolsForMode, filterNativeToolsForMode } from "../filter-tools-for-mode"
+import { isToolAllowedForMode } from "../../../tools/validateToolUse"
+
+it("only exposes and authorizes selected switch targets", () => {
+	const tools = [makeTool("switch_mode")]
+	const source = { slug: "owner", name: "Owner", roleDefinition: "Owner", groups: [], switchModeSlugs: ["code"] }
+	expect(filterNativeToolsForMode(tools, "code", [], undefined)).toHaveLength(0)
+	expect(filterNativeToolsForMode(tools, "owner", [source], undefined)).toHaveLength(1)
+	expect(isToolAllowedForMode("switch_mode", "owner", [source], undefined, { mode_slug: "ask" })).toBe(false)
+	expect(isToolAllowedForMode("switch_mode", "owner", [source], undefined, { mode_slug: "code" })).toBe(true)
+})
 
 function makeTool(name: string): OpenAI.Chat.ChatCompletionTool {
 	return {

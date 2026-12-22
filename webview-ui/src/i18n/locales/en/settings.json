@@ -1,5 +1,13 @@
 {
 	"back": "Back to tasks view",
+	"modeSwitching": {
+		"title": "Model switch targets (MODES)",
+		"help": "Only selected modes appear in the prompt. With none selected (default), MODES and switch_mode are omitted. Manual switching and workgroup delegation are unaffected.",
+		"builtin": " Applying targets to a built-in mode creates a global custom override.",
+		"select": "Select modes",
+		"clear": "Clear",
+		"apply": "Apply"
+	},
 	"aimindSources": {
 		"title": "External AIMind knowledge sources",
 		"description": "Authorize one Mode to run recall with the specified program. Queries may update knowledge-base hotness. The program runs as your user, not in an OS sandbox. Enable the AIMind tool in the Mode first.",

@@ -10,6 +10,7 @@ import { getRooDirectoriesForCwd } from "../../services/roo-config/index.js"
 import { getExecutionModeSlug } from "../../shared/modes"
 
 import { getNativeTools, getMcpServerTools } from "../prompts/tools/native-tools"
+import { followupWithoutSwitching } from "../prompts/tools/native-tools/ask_followup_question"
 import {
 	filterNativeToolsForMode,
 	filterMcpToolsForMode,
@@ -113,7 +114,7 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 	// Build native tools with dynamic read_file tool based on settings.
 	const nativeTools = getNativeTools({
 		supportsImages,
-	})
+	}).filter((tool) => mode === executionMode || getToolName(tool) !== "switch_mode")
 
 	// Filter native tools based on mode restrictions.
 	const filteredNativeTools = filterNativeToolsForMode(
@@ -125,6 +126,14 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 		filterSettings,
 		mcpHub,
 	)
+
+	const canSwitch = filteredNativeTools.some((item) => getToolName(item) === "switch_mode")
+	if (!canSwitch) {
+		for (const list of [nativeTools, filteredNativeTools]) {
+			const index = list.findIndex((item) => getToolName(item) === "ask_followup_question")
+			if (index >= 0) list[index] = followupWithoutSwitching()
+		}
+	}
 
 	// Filter MCP tools based on mode restrictions (including per-server mode visibility).
 	const mcpTools = getMcpServerTools(mcpHub)
@@ -150,7 +159,9 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 	// allowed names based on mode filtering
 	if (includeAllToolsWithRestrictions) {
 		// Combine ALL tools (unfiltered native + all MCP + custom)
-		const allTools = [...nativeTools, ...mcpTools, ...nativeCustomTools]
+		const allTools = [...nativeTools, ...mcpTools, ...nativeCustomTools].filter(
+			(tool) => getToolName(tool) !== "switch_mode" || canSwitch,
+		)
 
 		// Extract names of tools that are allowed based on mode filtering.
 		// Resolve any alias names to canonical names to ensure consistency with allTools

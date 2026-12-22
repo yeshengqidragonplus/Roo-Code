@@ -3,6 +3,7 @@ import * as vscode from "vscode"
 import type { ModeConfig } from "@roo-code/types"
 
 import { getAllModesWithPrompts, getModeBySlug } from "../../../shared/modes"
+import { switchTargets } from "../../../shared/modeSwitching"
 import { ensureSettingsDirectoryExists } from "../../../utils/globalContext"
 
 export async function getModesSection(
@@ -51,20 +52,15 @@ ${colleagues
 	.join("\n")}${instructions ? `\n\nWORKGROUP RULES\n\n${instructions}` : ""}`
 	}
 
-	// An expert mode (kind set) is a self-contained specialist: it neither knows
-	// about nor delegates to other modes, so the global MODES list is noise for
-	// it. Plain modes keep the full list for switch_mode.
-	if (runtimeMode?.kind) {
-		return ""
-	}
+	const targets = switchTargets(runtimeMode, allModes)
+	if (!targets.length) return ""
 
 	const modesContent = `====
 
 MODES
 
-- These are the currently available modes:
-${allModes
-	.filter((mode: ModeConfig) => !mode.hidden)
+- Only these destinations are available for switch_mode:
+${targets
 	.map((mode: ModeConfig) => {
 		let description: string
 		if (mode.whenToUse && mode.whenToUse.trim() !== "") {

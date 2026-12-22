@@ -11,6 +11,14 @@ describe("askFollowupQuestionTool", () => {
 		vi.clearAllMocks()
 
 		mockCline = {
+			getTaskMode: vi.fn().mockResolvedValue("owner"),
+			providerRef: {
+				deref: () => ({
+					getState: async () => ({
+						customModes: [{ slug: "owner", switchModeSlugs: ["code", "debug", "architect"] }],
+					}),
+				}),
+			},
 			ask: vi.fn().mockResolvedValue({ text: "Test response" }),
 			say: vi.fn().mockResolvedValue(undefined),
 			sayAndCreateMissingParamError: vi.fn().mockResolvedValue("Missing parameter error"),
@@ -21,6 +29,16 @@ describe("askFollowupQuestionTool", () => {
 		mockPushToolResult = vi.fn((result) => {
 			toolResult = result
 		})
+	})
+
+	it("keeps the answer but strips a disallowed mode switch", async () => {
+		mockCline.getTaskMode.mockResolvedValue("code")
+		await askFollowupQuestionTool.execute(
+			{ question: "Continue?", follow_up: [{ text: "Yes", mode: "ask" }] },
+			mockCline,
+			{ askApproval: vi.fn(), handleError: vi.fn(), pushToolResult: mockPushToolResult },
+		)
+		expect(JSON.parse(mockCline.ask.mock.calls[0][1]).suggest).toEqual([{ answer: "Yes" }])
 	})
 
 	it("should parse suggestions without mode attributes", async () => {

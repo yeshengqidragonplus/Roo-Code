@@ -44,6 +44,39 @@ describe("PromptsView", () => {
 		vitest.clearAllMocks()
 	})
 
+	it("applies multiple switch targets without switching chat modes", async () => {
+		renderPromptsView({
+			mode: "owner",
+			customModes: [{ slug: "owner", name: "Owner", roleDefinition: "Owner", groups: [], source: "project" }],
+		})
+		fireEvent.click(screen.getByTestId("switch-targets-trigger"))
+		fireEvent.click(await screen.findByRole("checkbox", { name: /\(code\)/ }))
+		fireEvent.click(screen.getByRole("checkbox", { name: /\(ask\)/ }))
+		fireEvent.click(screen.getByTestId("switch-targets-apply"))
+		expect(vscode.postMessage).toHaveBeenCalledWith({
+			type: "updateCustomMode",
+			slug: "owner",
+			modeConfig: expect.objectContaining({ source: "project", switchModeSlugs: ["code", "ask"] }),
+		})
+	})
+
+	it("can clear every switch target", async () => {
+		renderPromptsView({
+			mode: "owner",
+			customModes: [
+				{ slug: "owner", name: "Owner", roleDefinition: "Owner", groups: [], switchModeSlugs: ["code"] },
+			],
+		})
+		fireEvent.click(screen.getByTestId("switch-targets-trigger"))
+		fireEvent.click(await screen.findByRole("checkbox", { name: /\(code\)/ }))
+		fireEvent.click(screen.getByTestId("switch-targets-apply"))
+		expect(vscode.postMessage).toHaveBeenCalledWith({
+			type: "updateCustomMode",
+			slug: "owner",
+			modeConfig: expect.objectContaining({ switchModeSlugs: [] }),
+		})
+	})
+
 	it("displays the current mode name in the select trigger", () => {
 		renderPromptsView({ mode: "code" })
 		const selectTrigger = screen.getByTestId("mode-select-trigger")

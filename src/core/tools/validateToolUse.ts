@@ -2,8 +2,16 @@ import type { ToolName, ModeConfig, ExperimentId, GroupOptions, GroupEntry } fro
 import { toolNames as validToolNames } from "@roo-code/types"
 import { customToolRegistry } from "@roo-code/core"
 
-import { type Mode, FileRestrictionError, getExecutionModeSlug, getModeBySlug, getGroupName } from "../../shared/modes"
+import {
+	type Mode,
+	FileRestrictionError,
+	getExecutionModeSlug,
+	getModeBySlug,
+	getGroupName,
+	getAllModes,
+} from "../../shared/modes"
 import { EXPERIMENT_IDS } from "../../shared/experiments"
+import { switchTargets } from "../../shared/modeSwitching"
 import { TOOL_GROUPS, ALWAYS_AVAILABLE_TOOLS, TOOL_ALIASES } from "../../shared/tools"
 
 /**
@@ -143,6 +151,11 @@ export function isToolAllowedForMode(
 	} else if (toolRequirements === false) {
 		// If toolRequirements is a boolean false, all tools are disabled
 		return false
+	}
+
+	if (resolvedTool === "switch_mode") {
+		const targets = switchTargets(getModeBySlug(modeSlug, customModes), getAllModes(customModes))
+		return toolParams ? targets.some((target) => target.slug === toolParams.mode_slug) : targets.length > 0
 	}
 
 	// Always allow these tools (unless explicitly disabled above)

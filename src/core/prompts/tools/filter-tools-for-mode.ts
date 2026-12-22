@@ -281,6 +281,9 @@ export function filterNativeToolsForMode(
 		}
 	}
 
+	// Model overrides cannot add a switch tool without valid destinations.
+	if (!isToolAllowedForMode("switch_mode", modeSlug, customModes ?? [])) allowedToolNames.delete("switch_mode")
+
 	// Conditionally exclude codebase_search if feature is disabled or not configured
 	if (
 		!codeIndexManager ||
@@ -372,6 +375,11 @@ export function isToolAllowedInMode(
 ): boolean {
 	const modeSlug = mode ?? defaultModeSlug
 
+	if (toolName === "switch_mode") {
+		return (
+			!settings?.disabledTools?.includes(toolName) && isToolAllowedForMode(toolName, modeSlug, customModes ?? [])
+		)
+	}
 	// Check if it's an always-available tool
 	if (ALWAYS_AVAILABLE_TOOLS.includes(toolName)) {
 		// But still check for conditional exclusions

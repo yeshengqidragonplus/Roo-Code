@@ -177,6 +177,7 @@ const ModesView = () => {
 	const [selectedPromptTitle, setSelectedPromptTitle] = useState("")
 	const [isToolsEditMode, setIsToolsEditMode] = useState(false)
 	const [isMcpAssignmentOpen, setIsMcpAssignmentOpen] = useState(false)
+	const [switchDraft, setSwitchDraft] = useState<{ slug: string; targets: string[] }>()
 	const [isSkillAssignmentOpen, setIsSkillAssignmentOpen] = useState(false)
 	const [showConfigMenu, setShowConfigMenu] = useState(false)
 	const [isCreateModeDialogOpen, setIsCreateModeDialogOpen] = useState(false)
@@ -1430,8 +1431,81 @@ const ModesView = () => {
 					</div>
 				</>
 
-				{/* MCP assignment: servers remain globally visible in MCP Settings,
-				    while this list controls which server tools enter this Mode's prompt. */}
+				{(() => {
+					const current = getCurrentMode()
+					if (!current) return null
+					const candidates = displayModes.filter((item) => item.slug !== visualMode && !item.hidden)
+					const selected = candidates
+						.filter((item) => current.switchModeSlugs?.includes(item.slug))
+						.map((item) => item.slug)
+					const draft = switchDraft?.slug === visualMode ? switchDraft.targets : undefined
+					const custom = findModeBySlug(visualMode, customModes)
+					return (
+						<div className="mb-4">
+							<div className="font-bold mb-1">{t("settings:modeSwitching.title")}</div>
+							<div className="text-sm text-vscode-descriptionForeground mb-2">
+								{t("settings:modeSwitching.help")}
+								{!custom && t("settings:modeSwitching.builtin")}
+							</div>
+							<Popover
+								open={!!draft}
+								onOpenChange={(open) =>
+									setSwitchDraft(open ? { slug: visualMode, targets: selected } : undefined)
+								}>
+								<PopoverTrigger asChild>
+									<Button variant="secondary" data-testid="switch-targets-trigger">
+										{t("settings:modeSwitching.select")} ({selected.length}/{candidates.length})
+									</Button>
+								</PopoverTrigger>
+								<PopoverContent className="w-80 max-w-[90vw]">
+									<div className="flex flex-col gap-2 max-h-64 overflow-y-auto">
+										{candidates.map((item) => (
+											<label key={item.slug} className="flex items-center gap-2 cursor-pointer">
+												<input
+													type="checkbox"
+													className="shrink-0"
+													checked={draft?.includes(item.slug) ?? false}
+													onChange={(event) =>
+														setSwitchDraft({
+															slug: visualMode,
+															targets: event.currentTarget.checked
+																? [...(draft ?? []), item.slug]
+																: (draft ?? []).filter((slug) => slug !== item.slug),
+														})
+													}
+												/>
+												<span>
+													{item.name} ({item.slug})
+												</span>
+											</label>
+										))}
+									</div>
+									<div className="mt-3 flex justify-between">
+										<Button
+											variant="secondary"
+											onClick={() => setSwitchDraft({ slug: visualMode, targets: [] })}>
+											{t("settings:modeSwitching.clear")}
+										</Button>
+										<Button
+											data-testid="switch-targets-apply"
+											onClick={() => {
+												if (draft && (custom || draft.length)) {
+													updateCustomMode(visualMode, {
+														...current,
+														...(!custom ? customModePrompts?.[visualMode] : {}),
+														switchModeSlugs: draft,
+													})
+												}
+												setSwitchDraft(undefined)
+											}}>
+											{t("settings:modeSwitching.apply")}
+										</Button>
+									</div>
+								</PopoverContent>
+							</Popover>
+						</div>
+					)
+				})()}
 				{findModeBySlug(visualMode, customModes) && (
 					<div className="mb-4">
 						<div className="font-bold mb-1">主动可用 Skills</div>

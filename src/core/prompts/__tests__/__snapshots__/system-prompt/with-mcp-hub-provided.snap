@@ -22,6 +22,17 @@ By carefully considering the user's response after tool executions, you can reac
 
 ====
 
+MCP SERVERS
+
+The following MCP servers are assigned to the current mode. Their tools are already exposed to you as native functions (callable names shown below, format `mcp--{server}--{tool}`); call them directly through the native tool-calling mechanism whenever they materially help accomplish the task.
+
+## test-server
+
+### Direct Resources
+- test://resource (Test Resource): Sample resource
+
+====
+
 CAPABILITIES
 
 - You have access to tools that let you execute CLI commands on the user's computer, list files, view source code definitions, regex search, read and write files, and ask follow-up questions. These tools help you effectively accomplish a wide range of tasks, such as writing code, making edits or improvements to existing files, understanding the current state of a project, performing system operations, and much more.
@@ -134,8 +145,6 @@ Mode-specific Instructions:
 5. Ask the user if they are pleased with this plan, or if they would like to make any changes. Think of this as a brainstorming session where you can discuss the task and refine the todo list.
 
 6. Include Mermaid diagrams if they help clarify complex workflows or system architecture. Please avoid using double quotes ("") and parentheses () inside square brackets ([]) in Mermaid diagrams, as this can cause parsing errors.
-
-7. Use the switch_mode tool to request that the user switch to another mode to implement the solution.
 
 **IMPORTANT: Focus on creating clear, actionable todo lists rather than lengthy markdown documents. Use the todo list as your primary planning tool to track and organize the work that needs to be done.**
 

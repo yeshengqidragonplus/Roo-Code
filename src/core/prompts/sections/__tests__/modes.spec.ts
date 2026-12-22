@@ -83,8 +83,8 @@ const expertMode: ModeConfig = {
 describe("getModesSection", () => {
 	beforeEach(() => {
 		vi.mocked(getAllModesWithPrompts).mockResolvedValue(allModes)
-		vi.mocked(getModeBySlug).mockImplementation(
-			(slug: string, customModes?: ModeConfig[]) => customModes?.find((m) => m.slug === slug),
+		vi.mocked(getModeBySlug).mockImplementation((slug: string, customModes?: ModeConfig[]) =>
+			customModes?.find((m) => m.slug === slug),
 		)
 	})
 
@@ -105,7 +105,7 @@ describe("getModesSection", () => {
 		it("shows the lead's display name and appends workgroup instructions", async () => {
 			const result = await getModesSection(mockContext, "zhangu-game-studio", [workgroupMode, ...allModes])
 
-			expect(result).toContain("You are working as Arthur in the \"战鼓工作室\" workgroup.")
+			expect(result).toContain('You are working as Arthur in the "战鼓工作室" workgroup.')
 			expect(result).toContain("WORKGROUP RULES")
 			expect(result).toContain("以主程身份工作，串行委派。")
 		})
@@ -114,7 +114,7 @@ describe("getModesSection", () => {
 			const legacy: ModeConfig = { ...workgroupMode, workgroup: { colleagueSlugs: ["kb-researcher"] } }
 			const result = await getModesSection(mockContext, "zhangu-game-studio", [legacy, ...allModes])
 
-			expect(result).toContain("You are working as 战鼓工作室 in the \"战鼓工作室\" workgroup.")
+			expect(result).toContain('You are working as 战鼓工作室 in the "战鼓工作室" workgroup.')
 			expect(result).not.toContain("WORKGROUP RULES")
 		})
 	})
@@ -126,11 +126,23 @@ describe("getModesSection", () => {
 	})
 
 	describe("plain runtime mode", () => {
-		it("lists all non-hidden modes for switch_mode", async () => {
-			const result = await getModesSection(mockContext, "code", allModes)
+		it("omits the section unless there are valid targets", async () => {
+			expect(await getModesSection(mockContext, "code", allModes)).toBe("")
+			expect(
+				await getModesSection(mockContext, "code", [
+					{ ...codeMode, switchModeSlugs: ["code", "arthur", "deleted"] },
+				]),
+			).toBe("")
+		})
+		it("lists only selected visible switch targets", async () => {
+			const result = await getModesSection(mockContext, "code", [
+				{ ...codeMode, switchModeSlugs: ["code", "arthur", "kb-researcher"] },
+				...allModes,
+			])
 
 			expect(result).toContain("MODES")
-			expect(result).toContain("code")
+			expect(result).not.toContain("(code)")
+			expect(result).not.toContain("web-researcher")
 			expect(result).toContain("kb-researcher")
 			// Hidden modes are delegable via new_task but never advertised.
 			expect(result).not.toContain("arthur")

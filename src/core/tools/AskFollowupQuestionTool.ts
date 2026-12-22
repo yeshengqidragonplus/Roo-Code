@@ -1,6 +1,8 @@
 import { Task } from "../task/Task"
 import { formatResponse } from "../prompts/responses"
 import type { ToolUse } from "../../shared/tools"
+import { getAllModes, getModeBySlug } from "../../shared/modes"
+import { switchTargets } from "../../shared/modeSwitching"
 
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 
@@ -39,10 +41,20 @@ export class AskFollowupQuestionTool extends BaseTool<"ask_followup_question"> {
 				return
 			}
 
-			// Transform follow_up suggestions to the format expected by task.ask
+			const allowed = new Set<string>()
+			if (follow_up.some((item) => item.mode)) {
+				const state = await task.providerRef.deref()?.getState()
+				if (state && !state.disabledTools?.includes("switch_mode")) {
+					const source = getModeBySlug(await task.getTaskMode(), state.customModes)
+					for (const target of switchTargets(source, getAllModes(state.customModes))) allowed.add(target.slug)
+				}
+			}
 			const follow_up_json = {
 				question,
-				suggest: follow_up.map((s) => ({ answer: s.text, mode: s.mode })),
+				suggest: follow_up.map((s) => ({
+					answer: s.text,
+					mode: s.mode && allowed.has(s.mode) ? s.mode : undefined,
+				})),
 			}
 
 			task.consecutiveMistakeCount = 0

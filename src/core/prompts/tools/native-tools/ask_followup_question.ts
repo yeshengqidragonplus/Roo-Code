@@ -20,7 +20,7 @@ const FOLLOW_UP_TEXT_DESCRIPTION = `Suggested answer the user can pick`
 
 const FOLLOW_UP_MODE_DESCRIPTION = `Optional mode slug to switch to if this suggestion is chosen (e.g., code, architect)`
 
-export default {
+const followup = {
 	type: "function",
 	function: {
 		name: "ask_followup_question",
@@ -60,3 +60,29 @@ export default {
 		},
 	},
 } satisfies OpenAI.Chat.ChatCompletionTool
+
+export default followup
+
+export function followupWithoutSwitching() {
+	const tool = structuredClone(followup)
+	tool.function.description = "Ask the user a clear question with 2-4 actionable suggested answers."
+	const suggestions = tool.function.parameters.properties.follow_up
+	suggestions.description = "Suggested answers to the question."
+	const { text } = suggestions.items.properties
+	return {
+		...tool,
+		function: {
+			...tool.function,
+			parameters: {
+				...tool.function.parameters,
+				properties: {
+					question: tool.function.parameters.properties.question,
+					follow_up: {
+						...suggestions,
+						items: { ...suggestions.items, properties: { text }, required: ["text"] },
+					},
+				},
+			},
+		},
+	}
+}
