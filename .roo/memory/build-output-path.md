@@ -1,5 +1,9 @@
 # 打包输出路径
 
+## 0.0.8 重打（2026-12-23，SHA 246c80103）
+
+补齐 web_search 与 web_fetch 原生参数解析，自动搜索使用 Bing，不自动回退到计费 API。104 项相关测试、后端类型检查、全仓库 lint 及构建通过，未实测外网。已核对 `bin/qcode-0.0.8.vsix`（39,712,858 bytes）包内版本 `0.0.8` 和 Webview 完整 SHA `246c801038baf2f006410bf2e7df034d213243ba`。VSIX SHA-256：`71F8F365AB7AF5BB5B3BEB2E8280F8F7FB2292319FB7E70E0226A8AAE63852AC`。
+
 ## 0.0.8 重打（2026-12-23，SHA 171814be3）
 
 按模式选择可切换目标，未选择时省略 MODES 和切换工具，追问选项遵守相同名单。后端 96 项、界面 13 项测试通过，两端类型检查、全仓库 lint 和构建通过。VSIX 为 39,712,561 bytes，包内版本 `0.0.8`，Webview 已核对 `switchModeSlugs` 和完整 SHA `171814be3581f6f65fe993d46198f2001044c807`。VSIX SHA-256：`A2F217BFDF26E74D8D3E07FD2E52C043076C992151B59A3C47EB2AE34D36D39C`。
