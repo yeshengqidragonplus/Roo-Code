@@ -1,4 +1,5 @@
 import { parseJSON } from "partial-json"
+import { z } from "zod"
 
 import { type ToolName, toolNames, type FileEntry } from "@roo-code/types"
 import { customToolRegistry } from "@roo-code/core"
@@ -23,6 +24,16 @@ import { MCP_TOOL_PREFIX, MCP_TOOL_SEPARATOR, parseMcpToolName, normalizeMcpTool
  * Returns the type from NativeToolArgs if the tool is defined there, otherwise never.
  */
 type NativeArgsFor<TName extends ToolName> = TName extends keyof NativeToolArgs ? NativeToolArgs[TName] : never
+
+const webSearchArgs = z.object({
+	query: z.string().trim().min(1),
+	max_results: z.number().int().positive().nullish(),
+	allowed_domains: z.array(z.string().trim().min(1)).nullish(),
+})
+const webFetchArgs = z.object({
+	url: z.string().trim().min(1),
+	prompt: z.string().nullish(),
+})
 
 /**
  * Parser for native tool calls (OpenAI-style function calling).
@@ -395,6 +406,11 @@ export class NativeToolCallParser {
 		let usedLegacyFormat = false
 
 		switch (name) {
+			case "web_search":
+			case "web_fetch":
+				// Keep streaming previews display-only: a truncated URL or domain filter
+				// must never become executable if final JSON parsing fails.
+				break
 			case "read_file":
 				// Check for legacy format first: { files: [...] }
 				// Handle both array and stringified array (some models double-stringify)
@@ -726,6 +742,12 @@ export class NativeToolCallParser {
 			let usedLegacyFormat = false
 
 			switch (resolvedName) {
+				case "web_search":
+					nativeArgs = webSearchArgs.parse(args) as NativeArgsFor<TName>
+					break
+				case "web_fetch":
+					nativeArgs = webFetchArgs.parse(args) as NativeArgsFor<TName>
+					break
 				case "aimind_recall":
 					nativeArgs = {
 						source_id: args.source_id,

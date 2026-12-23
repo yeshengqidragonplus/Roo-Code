@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { webSearchTool } from "../WebSearchTool"
+import { NativeToolCallParser } from "../../assistant-message/NativeToolCallParser"
 import { ToolUse } from "../../../shared/tools"
 import { Task } from "../../task/Task"
 import { formatResponse } from "../../prompts/responses"
@@ -47,7 +48,7 @@ describe("webSearchTool", () => {
 						experiments: { [EXPERIMENT_IDS.WEB_SEARCH]: true },
 						tavilyApiKey: "tavily-key",
 						// Pin the paid backend by default; "auto" now prefers the
-						// free DuckDuckGo backend, which would bypass these mocks.
+						// Bing backend, which would bypass these mocks.
 						webSearchProvider: "tavily",
 					}),
 				}),
@@ -70,7 +71,7 @@ describe("webSearchTool", () => {
 
 			expect(mockPushToolResult).toHaveBeenCalledWith(
 				formatResponse.toolError(
-					"Web search is an experimental feature that must be enabled in settings. Enable 'Web Search' in the Experimental Settings section and configure a search backend (DuckDuckGo, Tavily or Google).",
+					"Web search is an experimental feature that must be enabled in settings. Enable 'Web Search' in the Experimental Settings section. Bing requires no API key.",
 				),
 			)
 			expect(vi.mocked(tavily.tavilySearch)).not.toHaveBeenCalled()
@@ -87,7 +88,7 @@ describe("webSearchTool", () => {
 			// Absent config falls back to the disabled default -> same gating error.
 			expect(mockPushToolResult).toHaveBeenCalledWith(
 				formatResponse.toolError(
-					"Web search is an experimental feature that must be enabled in settings. Enable 'Web Search' in the Experimental Settings section and configure a search backend (DuckDuckGo, Tavily or Google).",
+					"Web search is an experimental feature that must be enabled in settings. Enable 'Web Search' in the Experimental Settings section. Bing requires no API key.",
 				),
 			)
 			expect(vi.mocked(tavily.tavilySearch)).not.toHaveBeenCalled()
@@ -107,12 +108,34 @@ describe("webSearchTool", () => {
 				results: [{ title: "B", url: "https://b", content: "c" }],
 			})
 
-			await webSearchTool.handle(mockTask as Task, makeBlock({ query: "q" }), callbacks())
+			const block = NativeToolCallParser.parseToolCall({
+				id: "search",
+				name: "web_search",
+				arguments: JSON.stringify({ query: "q", max_results: 3, allowed_domains: ["example.com"] }),
+			})
+			if (block?.type !== "tool_use") throw new Error("Expected a parsed web_search call")
+			await webSearchTool.handle(mockTask as Task, block, callbacks())
 
-			expect(vi.mocked(bing.bingSearch)).toHaveBeenCalled()
+			expect(bing.bingSearch).toHaveBeenCalledWith({ query: "q", maxResults: 3, includeDomains: ["example.com"] })
 			expect(vi.mocked(tavily.tavilySearch)).not.toHaveBeenCalled()
 			expect(vi.mocked(google.googleSearch)).not.toHaveBeenCalled()
 			expect(mockPushToolResult).not.toHaveBeenCalledWith(expect.stringContaining("requires a Tavily API key"))
+		})
+
+		it("does not fall back to metered APIs when Bing fails in auto mode", async () => {
+			mockTask.providerRef.deref().getState.mockResolvedValue({
+				experiments: { [EXPERIMENT_IDS.WEB_SEARCH]: true },
+				webSearchProvider: "auto",
+				tavilyApiKey: "test",
+				googleApiKey: "test",
+				googleCseId: "test",
+			})
+			const error = new Error("Bing unavailable")
+			vi.mocked(bing.bingSearch).mockRejectedValueOnce(error)
+			await webSearchTool.handle(mockTask as Task, makeBlock({ query: "q" }), callbacks())
+			expect(mockHandleError).toHaveBeenCalledWith("web_search", error)
+			expect(tavily.tavilySearch).not.toHaveBeenCalled()
+			expect(google.googleSearch).not.toHaveBeenCalled()
 		})
 
 		it("errors when webSearchProvider is google but credentials are missing", async () => {

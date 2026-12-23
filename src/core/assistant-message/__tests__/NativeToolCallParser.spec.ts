@@ -7,6 +7,34 @@ describe("NativeToolCallParser", () => {
 	})
 
 	describe("parseToolCall", () => {
+		it.each([
+			{ name: "web_search", args: { query: "docs", max_results: null, allowed_domains: null } },
+			{ name: "web_fetch", args: { url: "https://example.com", prompt: "Summarize" } },
+			{ name: "web_search", args: { query: "docs" } },
+			{ name: "web_fetch", args: { url: "https://example.com" } },
+		] as const)("finalizes streamed $name arguments only after the complete JSON arrives", ({ name, args }) => {
+			const id = "web"
+			NativeToolCallParser.startStreamingToolCall(id, name)
+			const json = JSON.stringify(args)
+			const preview = NativeToolCallParser.processStreamingChunk(id, json.slice(0, -2))
+			expect(preview?.nativeArgs).toBeUndefined()
+			NativeToolCallParser.processStreamingChunk(id, json.slice(-2))
+			expect(NativeToolCallParser.finalizeStreamingToolCall(id)).toMatchObject({
+				name,
+				nativeArgs: args,
+				partial: false,
+			})
+		})
+
+		it.each([
+			{ name: "web_search", args: { query: " " } },
+			{ name: "web_search", args: { query: "docs", allowed_domains: "example.com" } },
+			{ name: "web_search", args: { query: "docs", max_results: -1 } },
+			{ name: "web_fetch", args: { url: 1 } },
+		] as const)("rejects invalid $name parameters", ({ name, args }) => {
+			expect(NativeToolCallParser.parseToolCall({ id: "bad", name, arguments: JSON.stringify(args) })).toBeNull()
+		})
+
 		it("parses structured AIMind recall parameters without shell commands", () => {
 			const args = { source_id: "library", collection: null, tag: "unity", keyword: "纹理", limit: 5 }
 			const result = NativeToolCallParser.parseToolCall({

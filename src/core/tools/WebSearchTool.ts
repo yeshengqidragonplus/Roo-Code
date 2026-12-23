@@ -23,7 +23,7 @@ export class WebSearchTool extends BaseTool<"web_search"> {
 		if (!experiments.isEnabled(state?.experiments ?? {}, EXPERIMENT_IDS.WEB_SEARCH)) {
 			pushToolResult(
 				formatResponse.toolError(
-					"Web search is an experimental feature that must be enabled in settings. Enable 'Web Search' in the Experimental Settings section and configure a search backend (DuckDuckGo, Tavily or Google).",
+					"Web search is an experimental feature that must be enabled in settings. Enable 'Web Search' in the Experimental Settings section. Bing requires no API key.",
 				),
 			)
 			return
@@ -31,8 +31,7 @@ export class WebSearchTool extends BaseTool<"web_search"> {
 
 		// --- Backend selection -------------------------------------------------
 		// webSearchProvider: "bing" | "tavily" | "google" | "auto" (default "auto").
-		// "auto" prefers the free Bing backend, then Google/Tavily when
-		// credentials are present.
+		// Never send queries to a metered API unless explicitly selected.
 		const webSearchProvider = state?.webSearchProvider ?? "auto"
 		const tavilyKey = state?.tavilyApiKey
 		const googleKey = state?.googleApiKey
@@ -40,26 +39,7 @@ export class WebSearchTool extends BaseTool<"web_search"> {
 
 		const googleReady = !!(googleKey && googleCx)
 		const tavilyReady = !!tavilyKey
-		// Bing HTML scraping needs no credentials — always ready.
-		const bingReady = true
-
-		type Backend = "bing" | "google" | "tavily"
-		let backend: Backend
-		switch (webSearchProvider) {
-			case "google":
-				backend = "google"
-				break
-			case "tavily":
-				backend = "tavily"
-				break
-			case "bing":
-				backend = "bing"
-				break
-			default:
-				// auto: prefer free Bing, then Google, then Tavily.
-				backend = bingReady ? "bing" : googleReady ? "google" : "tavily"
-				break
-		}
+		const backend = webSearchProvider === "google" || webSearchProvider === "tavily" ? webSearchProvider : "bing"
 
 		// Validate credentials for the chosen / auto-resolved backend.
 		if (backend === "google" && !googleReady) {

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { webFetchTool } from "../WebFetchTool"
+import { NativeToolCallParser } from "../../assistant-message/NativeToolCallParser"
 import { ToolUse } from "../../../shared/tools"
 import { Task } from "../../task/Task"
 import { formatResponse } from "../../prompts/responses"
@@ -357,7 +358,13 @@ describe("webFetchTool", () => {
 				truncated: false,
 			})
 
-			await webFetchTool.handle(mockTask as Task, makeBlock({ url: "https://example.com" }), callbacks())
+			const block = NativeToolCallParser.parseToolCall({
+				id: "fetch",
+				name: "web_fetch",
+				arguments: JSON.stringify({ url: "https://example.com", prompt: null }),
+			})
+			if (block?.type !== "tool_use") throw new Error("Expected a parsed web_fetch call")
+			await webFetchTool.handle(mockTask as Task, block, callbacks())
 
 			expect(vi.mocked(extract.fetchAndExtract)).toHaveBeenCalledWith({
 				url: "https://example.com",
