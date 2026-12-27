@@ -2,47 +2,83 @@ import crypto from "crypto"
 import fs from "fs/promises"
 import path from "path"
 
+import { parsePowerShellCommands } from "./powerShellCommands"
 import type { CommandReviewSnapshot } from "./reviewer"
 
 const scriptExtension = /\.(?:pyw?|js|mjs|cjs|ts|sh|ps1|bat|cmd|rb|pl|php|lua|vbs|vbe|wsf)$/i
 
-/** Best-effort extraction of explicit interpreter operands, not a shell parser. */
-function explicitScripts(command: string): string[] {
-	const scripts: string[] = []
-	// Nested PowerShell examples often use escaped quotes. This normalization is
-	// only for best-effort discovery; the original text is always checked too.
-	command = command.replace(/\\(["'])/g, "$1")
-	const interpreter =
-		/\b(?:python(?:\d+(?:\.\d+)?)?|py|node|bash|sh|pwsh|powershell|cmd|ruby|perl|php|lua|deno|bun)(?:\.exe)?\b/gi
-	for (const match of command.matchAll(interpreter)) {
-		let rest = command.slice((match.index ?? 0) + match[0].length)
-		for (;;) {
-			const tokenMatch = /^\s+(?:"([^"]*)"|'([^']*)'|([^\s;&|()]+))/.exec(rest)
-			if (!tokenMatch) break
-			const token = tokenMatch[1] ?? tokenMatch[2] ?? tokenMatch[3]
-			rest = rest.slice(tokenMatch[0].length)
-			const option = token.toLowerCase()
-			if (/^cmd(?:\.exe)?$/i.test(match[0]) && (option === "/c" || option === "/k")) continue
+const interpreter =
+	/^(?:python(?:\d+(?:\.\d+)?)?|py|node|bash|sh|pwsh|powershell|cmd|ruby|perl|php|lua|deno|bun)(?:\.exe)?$/i
+
+// Preserve Windows path separators and quoted spaces; separate shell operators
+// before looking for an interpreter's positional operand.
+function shellWords(command: string): string[][] {
+	const rows: string[][] = [[]]
+	for (const match of command.matchAll(/"([^"]*)"|'([^']*)'|([;&|(){}<>\r\n])|([^\s;&|(){}<>"']+)|(["'])/g)) {
+		if (match[5]) throw new Error("quote")
+		if (match[3]) rows.push([])
+		else rows[rows.length - 1].push(match[1] ?? match[2] ?? match[4])
+	}
+	return rows.filter((row) => row.length)
+}
+
+async function explicitScripts(command: string) {
+	const wrapper =
+		/^\s*(?:powershell|pwsh)(?:\.exe)?\s+(?:(?:-NoProfile|-NoLogo|-NonInteractive|-ExecutionPolicy\s+\w+)\s+)*(?:-Command|-c)\s+(["'])([\s\S]*)\1\s*$/i.exec(
+			command,
+		)
+	const source = wrapper ? wrapper[2].replace(/\\"/g, '"') : command
+	const useAst = wrapper || /\b(?:Start-Job|Start-ThreadJob|ForEach-Object|Start-Process)\b/i.test(command)
+	const rows = useAst && process.platform !== "linux" ? await parsePowerShellCommands(source) : shellWords(source)
+	const scripts = new Set<string>()
+	let changesDirectory = false
+	for (const row of rows) {
+		if (row[0] === "$dynamic") throw new Error("dynamic")
+		if (/^(?:cd|pushd|popd|set-location|push-location|pop-location|chdir|sl)$/i.test(row[0]))
+			changesDirectory = true
+		if (/^(?:start-process|saps)$/i.test(row[0])) {
+			// Only a literal executable and a single literal operand. PowerShell
+			// joins complex ArgumentList values before launching the process.
+			const args = row
+				.slice(1)
+				.filter((word) => !/^-(?:FilePath|ArgumentList|Wait|PassThru|NoNewWindow)$/i.test(word))
 			if (
-				["-c", "-e", "-command", "-m", "-encodedcommand", "-enc", "--version", "-v", "--help", "-h"].includes(
-					option,
-				)
+				args.length !== 2 ||
+				args.some((word) => /[\s$`%*?]/.test(word) || word.startsWith("-")) ||
+				!interpreter.test(path.win32.basename(args[0])) ||
+				!scriptExtension.test(args[1])
 			)
+				throw new Error("indirect")
+			scripts.add(args[1])
+			continue
+		}
+		if (scriptExtension.test(row[0])) scripts.add(row[0])
+		for (let i = 0; i < row.length; i++) {
+			const exe = path.win32.basename(row[i])
+			if (!interpreter.test(exe)) continue
+			const cmd = /^cmd(?:\.exe)?$/i.test(exe)
+			for (let j = i + 1; j < row.length; j++) {
+				const token = row[j]
+				const option = token.toLowerCase()
+				if (option === "-executionpolicy" && /^(powershell|pwsh)/i.test(exe)) {
+					j++
+					continue
+				}
+				if (cmd && (option === "/c" || option === "/k")) continue
+				if (["-enc", "-encodedcommand"].includes(option)) throw new Error("encoded")
+				if (["-c", "-command", "-e"].includes(option)) {
+					if (/^(?:ba)?sh$|^(?:powershell|pwsh)(?:\.exe)?$/i.test(exe)) throw new Error("nested")
+					break
+				}
+				if (["-m", "--version", "-v", "--help", "-h"].includes(option)) break
+				if (option.startsWith("-") || (option === "run" && /^(deno|bun)/i.test(exe))) continue
+				if (!cmd || scriptExtension.test(token)) scripts.add(token)
+				else if (/\s/.test(token)) throw new Error("nested")
 				break
-			if (option.startsWith("-")) continue
-			// cmd /c also accepts internal shell commands; capture only a literal
-			// script filename and let the outer scan find nested interpreters.
-			if (!/^cmd(?:\.exe)?$/i.test(match[0]) || scriptExtension.test(token)) scripts.push(token)
-			break
+			}
 		}
 	}
-	// Direct script execution, e.g. ./tools/build.sh or tools\\build.ps1.
-	const direct = /(?:^|[;&|\r\n])\s*(?:"([^"]+)"|'([^']+)'|([^\s;&|()]+))/g
-	for (const match of command.matchAll(direct)) {
-		const candidate = match[1] ?? match[2] ?? match[3]
-		if (scriptExtension.test(candidate)) scripts.push(candidate)
-	}
-	return [...new Set(scripts)]
+	return { scripts: [...scripts], changesDirectory }
 }
 
 /** Capture only obvious scripts for the high-trust tier; does not run a shell. */
@@ -58,46 +94,62 @@ export async function prepareUnrestrictedEvidence(
 		return undefined
 	}
 	const snapshot: CommandReviewSnapshot = { command, cwd, cwdRealPath, scripts: [] }
-	const scripts = explicitScripts(command)
+
 	const block = (reason: string) => {
 		snapshot.autoApprovalBlockedReason = reason
 		return snapshot
 	}
-	if (scripts.length > 8) return block("明确引用的脚本超过 8 个，无法完整检查，请人工审批。")
+	let parsed
+	try {
+		parsed = await explicitScripts(command)
+	} catch {
+		return block("无法静态解析脚本调用或 PowerShell 语法，请人工检查。")
+	}
+	const { scripts, changesDirectory } = parsed
+	if (scripts.length > 64) return block("引用的脚本超过 64 个，请拆分任务或人工审批。")
 	let scriptCwd = cwdRealPath
-	const directoryChanges = [...command.matchAll(/(?:^|[;&|\r\n])\s*(?:cd|pushd|popd|set-location)\b/gi)]
-	if (scripts.length && directoryChanges.length) {
-		// Resolve the common, unambiguous `cd dir && python file.py` form.
-		// Other directory transitions require manual confirmation.
+	if (scripts.length && changesDirectory) {
 		const simple = /^\s*cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*&&/i.exec(command)
-		if (!simple || directoryChanges.length !== 1 || /[$%`*?]/.test(simple[1] ?? simple[2] ?? simple[3]))
+		if (
+			!simple ||
+			/\b(?:cd|pushd|popd|set-location|push-location|pop-location|chdir|sl)\b/i.test(
+				command.slice(simple[0].length),
+			) ||
+			/[$%\x60*?]/.test(simple[1] ?? simple[2] ?? simple[3])
+		)
 			return block("命令切换了工作目录，无法确认脚本路径，请人工审批。")
 		scriptCwd = path.resolve(cwdRealPath, simple[1] ?? simple[2] ?? simple[3])
 	}
-	let total = 0
-	for (const name of scripts) {
-		if (/[$%`*?]/.test(name)) return block(`无法确认脚本路径 ${name}，请人工审批。`)
+	const capture = async (name: string) => {
+		if (!name || /[$%`*?]/.test(name)) return `无法确认脚本路径 ${name}，请人工审批。`
 		try {
 			const scriptInputPath = path.resolve(scriptCwd, name)
 			const scriptPath = await fs.realpath(scriptInputPath)
 			const stat = await fs.stat(scriptPath)
-			if (!stat.isFile() || stat.size > 256 * 1024)
-				return block(`脚本 ${name} 不是文件或超过 256 KiB，请人工审批。`)
+			if (!stat.isFile() || stat.size > 256 * 1024) return `脚本 ${name} 不是文件或超过 256 KiB，请人工审批。`
 			const bytes = await fs.readFile(scriptPath)
-			total += bytes.length
-			if (bytes.length > 256 * 1024 || total > 512 * 1024) return block("脚本内容超过检查大小限制，请人工审批。")
+			if (bytes.length > 256 * 1024) return `脚本 ${name} 超过 256 KiB，请人工审批。`
 			const source = bytes.toString("utf8")
 			if (source.includes("\0") || !Buffer.from(source, "utf8").equals(bytes))
-				return block(`脚本 ${name} 不是有效的 UTF-8 文本，请人工审批。`)
-			snapshot.scripts!.push({
+				return `脚本 ${name} 不是有效的 UTF-8 文本，请人工审批。`
+			return {
 				scriptPath,
 				scriptInputPath,
 				source,
 				sha256: crypto.createHash("sha256").update(bytes).digest("hex"),
-			})
+			}
 		} catch {
-			return block(`无法读取脚本 ${name}，请人工审批。`)
+			return `无法读取脚本 ${name}，请人工审批。`
 		}
 	}
-	return snapshot
+
+	// Bound concurrent disk reads. Preserve input order and explain all failed captures.
+	const errors: string[] = []
+	for (let i = 0; i < scripts.length; i += 4) {
+		for (const result of await Promise.all(scripts.slice(i, i + 4).map(capture))) {
+			if (typeof result === "string") errors.push(result)
+			else snapshot.scripts!.push(result)
+		}
+	}
+	return errors.length ? block(errors.join("\n")) : snapshot
 }

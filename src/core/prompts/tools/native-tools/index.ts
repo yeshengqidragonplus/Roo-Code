@@ -7,7 +7,7 @@ import askFollowupQuestion from "./ask_followup_question"
 import attemptCompletion from "./attempt_completion"
 import codebaseSearch from "./codebase_search"
 import editTool from "./edit"
-import executeCommand from "./execute_command"
+import executeCommand, { batchEnabledCommand } from "./execute_command"
 import generateImage from "./generate_image"
 import listFiles from "./list_files"
 import newTask from "./new_task"
@@ -32,6 +32,7 @@ export type { ReadFileToolOptions } from "./read_file"
  * Options for customizing the native tools array.
  */
 export interface NativeToolsOptions {
+	allowCommandBatch?: boolean
 	/** Whether the model supports image processing (default: false) */
 	supportsImages?: boolean
 }
@@ -57,7 +58,7 @@ export function getNativeTools(options: NativeToolsOptions = {}): OpenAI.Chat.Ch
 		askFollowupQuestion,
 		attemptCompletion,
 		codebaseSearch,
-		executeCommand,
+		options.allowCommandBatch ? batchEnabledCommand : executeCommand,
 		generateImage,
 		listFiles,
 		newTask,

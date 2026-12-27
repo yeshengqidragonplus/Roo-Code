@@ -18,6 +18,7 @@ import {
 } from "../prompts/tools/filter-tools-for-mode"
 
 interface BuildToolsOptions {
+	allowCommandBatch?: boolean
 	provider: ClineProvider
 	cwd: string
 	mode: string | undefined
@@ -113,6 +114,7 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 
 	// Build native tools with dynamic read_file tool based on settings.
 	const nativeTools = getNativeTools({
+		allowCommandBatch: options.allowCommandBatch,
 		supportsImages,
 	}).filter((tool) => mode === executionMode || getToolName(tool) !== "switch_mode")
 

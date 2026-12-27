@@ -16,6 +16,43 @@ const snapshot = (command: string, source?: string): CommandReviewSnapshot => ({
 })
 
 describe("high trust command checks", () => {
+	it("checks 10 scripts over 512 KiB together and lists failures in input order", async () => {
+		const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "qcode-batch-"))
+		try {
+			const names = Array.from({ length: 10 }, (_, index) => index + ".py")
+			await Promise.all(names.map((name) => fs.writeFile(path.join(cwd, name), "#".repeat(60000))))
+			const command = names.map((name) => "python " + name).join(" & ")
+			const evidence = await prepareUnrestrictedEvidence(command, cwd)
+			expect(evidence?.scripts).toHaveLength(10)
+			expect(assessUnrestrictedCommand(evidence).allowed).toBe(true)
+			await fs.writeFile(path.join(cwd, "8.py"), "rm x")
+			const failed = await prepareUnrestrictedEvidence(command + " & python missing.py & python absent.py", cwd)
+			expect(assessUnrestrictedCommand(failed).reason).toMatch(/8\.py.*rm[\s\S]*missing\.py[\s\S]*absent\.py/)
+		} finally {
+			await fs.rm(cwd, { recursive: true, force: true })
+		}
+	})
+
+	it("checks literal script operands inside PowerShell jobs without executing the command", async () => {
+		const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "qcode-jobs-"))
+		try {
+			await fs.writeFile(path.join(cwd, "first.py"), "print(1)")
+			await fs.writeFile(path.join(cwd, "第二 个.py"), "print(2)")
+			for (const command of [
+				`powershell -Command "python '第二 个.py'; python first.py"`,
+				`powershell -NoProfile -Command "Start-Job {python first.py}; Start-Job {python '第二 个.py'}"`,
+				`powershell -Command "Start-Process -FilePath python -ArgumentList first.py; python '第二 个.py'"`,
+			]) {
+				const evidence = await prepareUnrestrictedEvidence(command, cwd)
+				expect(assessUnrestrictedCommand(evidence)).toMatchObject({ allowed: true })
+				expect(evidence?.scripts).toHaveLength(2)
+			}
+			const dynamic = await prepareUnrestrictedEvidence('powershell -Command "Start-Job {python $file}"', cwd)
+			expect(assessUnrestrictedCommand(dynamic).allowed).toBe(false)
+		} finally {
+			await fs.rm(cwd, { recursive: true, force: true })
+		}
+	}, 15000)
 	it.each([
 		"rm -rf data",
 		"/bin/rm -f a",

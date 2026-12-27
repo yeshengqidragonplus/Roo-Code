@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process"
+import path from "node:path"
 import { execa, ExecaError } from "execa"
 import psTree from "ps-tree"
 import process from "process"
@@ -57,7 +59,9 @@ export class ExecaTerminalProcess extends BaseTerminalProcess {
 
 			// When using shell: true, the PID is for the shell, not the actual command
 			// Find the actual command PID after a small delay
-			if (this.pid) {
+			// ps-tree spawns wmic.exe on Windows, which can be absent. Keep the
+			// shell PID there so cancellation can target the entire process tree.
+			if (this.pid && process.platform !== "win32") {
 				this.pidUpdatePromise = new Promise<void>((resolve) => {
 					setTimeout(() => {
 						psTree(this.pid!, (err, children) => {
@@ -160,7 +164,23 @@ export class ExecaTerminalProcess extends BaseTerminalProcess {
 	}
 
 	public override abort() {
+		if (this.aborted) return
 		this.aborted = true
+
+		if (process.platform === "win32") {
+			const child = this.subprocess
+			if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return
+			const taskkill = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe")
+			execFile(
+				taskkill,
+				["/PID", String(child.pid), "/T", "/F"],
+				{ windowsHide: true, timeout: 5000 },
+				(error) => {
+					if (error && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL")
+				},
+			)
+			return
+		}
 
 		// Function to perform the kill operations
 		const performKill = () => {

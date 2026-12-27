@@ -19,11 +19,12 @@ import { Package } from "../../shared/package"
 import { t } from "../../i18n"
 import { getTaskDirectoryPath } from "../../utils/storage"
 import { BaseTool, ToolCallbacks } from "./BaseTool"
+import { executeCommandBatch } from "./commandBatch"
 
 class ShellIntegrationError extends Error {}
 
 interface ExecuteCommandParams {
-	command: string
+	command: string | string[]
 	cwd?: string
 	timeout?: number | null
 }
@@ -52,6 +53,20 @@ export class ExecuteCommandTool extends BaseTool<"execute_command"> {
 				return
 			}
 
+			const reviewCwd = customCwd ? path.resolve(task.cwd, customCwd) : task.cwd
+			if (Array.isArray(command)) {
+				const config = vscode.workspace.getConfiguration(Package.name)
+				const timeout = config.get<number>("commandExecutionTimeout", 0) * 1000
+				const allowlist = config.get<string[]>("commandTimeoutAllowlist", [])
+				await executeCommandBatch(
+					task,
+					callbacks,
+					command.map((c) => unescapeHtmlEntities(c)),
+					reviewCwd,
+					(c) => (allowlist.some((prefix) => c.startsWith(prefix.trim())) ? 0 : timeout),
+				)
+				return
+			}
 			const canonicalCommand = unescapeHtmlEntities(command)
 
 			const ignoredFileAttemptedToAccess = task.rooIgnoreController?.validateCommand(canonicalCommand)
@@ -67,7 +82,6 @@ export class ExecuteCommandTool extends BaseTool<"execute_command"> {
 
 			task.consecutiveMistakeCount = 0
 
-			const reviewCwd = customCwd ? path.resolve(task.cwd, customCwd) : task.cwd
 			const didApprove = await askApproval("command", canonicalCommand, undefined, undefined, reviewCwd)
 
 			if (!didApprove) {
@@ -162,6 +176,7 @@ export class ExecuteCommandTool extends BaseTool<"execute_command"> {
 
 	override async handlePartial(task: Task, block: ToolUse<"execute_command">): Promise<void> {
 		const command = block.params.command
+		if (command?.startsWith("[")) return
 		await task.ask("command", command ?? "", block.partial).catch(() => {})
 	}
 }

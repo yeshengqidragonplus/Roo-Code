@@ -5313,6 +5313,8 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				disabledTools: state?.disabledTools,
 				modelInfo,
 				includeAllToolsWithRestrictions: supportsAllowedFunctionNames,
+				allowCommandBatch:
+					state?.autoApprovalTier === "unrestricted" && state.autoApprovalTierEnabled !== false,
 			})
 			allTools = toolsResult.tools
 			allowedFunctionNames = toolsResult.allowedFunctionNames

@@ -25,7 +25,7 @@ const CWD_PARAMETER_DESCRIPTION = `Optional working directory for the command, r
 
 const TIMEOUT_PARAMETER_DESCRIPTION = `Timeout in seconds. When exceeded, the command continues running in the background and output collected so far is returned. Use this for long-running processes like dev servers, file watchers, or any command that may not exit on its own`
 
-export default {
+const executeCommand = {
 	type: "function",
 	function: {
 		name: "execute_command",
@@ -49,6 +49,33 @@ export default {
 			},
 			required: ["command", "cwd", "timeout"],
 			additionalProperties: false,
+		},
+	},
+} satisfies OpenAI.Chat.ChatCompletionTool
+
+export default executeCommand
+
+export const batchEnabledCommand = {
+	...executeCommand,
+	function: {
+		...executeCommand.function,
+		description:
+			EXECUTE_COMMAND_DESCRIPTION +
+			`
+
+High Trust: for 2–4 independent, non-interactive, short-lived commands, prefer a JSON array in command instead of shell jobs. Each runs in its own shell with the same cwd after all approvals. Never batch commands that depend on each other or modify another command's inputs. Set timeout to null. Results follow input order.
+Example: {"command":["python tools/a.py","python tools/b.py"],"cwd":null,"timeout":null}`,
+		parameters: {
+			...executeCommand.function.parameters,
+			properties: {
+				...executeCommand.function.parameters.properties,
+				command: {
+					anyOf: [
+						executeCommand.function.parameters.properties.command,
+						{ type: "array", items: { type: "string" }, minItems: 2, maxItems: 4 },
+					],
+				},
+			},
 		},
 	},
 } satisfies OpenAI.Chat.ChatCompletionTool
