@@ -24,6 +24,7 @@ vi.mock("delay", () => ({
 import delay from "delay"
 import pWaitFor from "p-wait-for"
 import * as reviewer from "../../auto-approval/reviewer"
+import * as reviewProcess from "../../auto-approval/reviewProcess"
 import * as unrestrictedEvidence from "../../auto-approval/unrestrictedEvidence"
 import * as autoApproval from "../../auto-approval"
 import * as commandTrustStore from "../../auto-approval/commandTrustStore"
@@ -634,12 +635,15 @@ describe("Cline", () => {
 			.spyOn(reviewer, "prepareCommandReview")
 			.mockResolvedValue({ command: "python -c 'print(42)'", cwd: task.cwd, cwdRealPath: task.cwd })
 		const review = vi
-			.spyOn(reviewer, "reviewInlineCommand")
+			.spyOn(reviewProcess, "runCommandReview")
 			.mockResolvedValue({ decision: "allow", reason: "仅输出数字" })
 		const unchanged = vi.spyOn(reviewer, "isCommandSnapshotUnchanged").mockResolvedValue(true)
 		const result = await task.ask("command", "python -c 'print(42)'", false, undefined, false, task.cwd)
 		expect(result.response).toBe("yesButtonClicked")
 		expect(review).toHaveBeenCalledOnce()
+		expect(review.mock.calls[0][2]).not.toBe(task.taskId)
+		expect(task.clineMessages.some((message) => message.say === "completion_result")).toBe(false)
+		expect(vscode.window.showInformationMessage).not.toHaveBeenCalled()
 		expect(unchanged).toHaveBeenCalled()
 		prepare.mockRestore()
 		review.mockRestore()
@@ -663,7 +667,7 @@ describe("Cline", () => {
 		})
 		const log = vi.spyOn(mockProvider, "log")
 		const resolveReviewer = vi.spyOn(task as any, "getWorkgroupReviewer")
-		const review = vi.spyOn(reviewer, "reviewInlineCommand")
+		const review = vi.spyOn(reviewProcess, "runCommandReview")
 		const prepare = vi
 			.spyOn(reviewer, "prepareCommandReview")
 			.mockResolvedValue({ command: "python -c 'print(42)'", cwd: task.cwd, cwdRealPath: task.cwd })
@@ -900,7 +904,7 @@ describe("Cline", () => {
 			task.clineMessages.push(message)
 		})
 		const resolveReviewer = vi.spyOn(task as any, "getWorkgroupReviewer")
-		const review = vi.spyOn(reviewer, "reviewInlineCommand")
+		const review = vi.spyOn(reviewProcess, "runCommandReview")
 		vi.spyOn(reviewer, "prepareCommandReview").mockResolvedValue(undefined)
 		let started!: () => void
 		const waiting = new Promise<void>((resolve) => {
@@ -981,7 +985,7 @@ describe("Cline", () => {
 			.mockResolvedValue({ command, cwd: task.cwd, cwdRealPath: task.cwd })
 		const unchanged = vi.spyOn(reviewer, "isCommandSnapshotUnchanged").mockResolvedValue(true)
 		let finish!: (result: reviewer.CommandReviewResult) => void
-		const review = vi.spyOn(reviewer, "reviewInlineCommand").mockImplementation(
+		const review = vi.spyOn(reviewProcess, "runCommandReview").mockImplementation(
 			() =>
 				new Promise((resolve) => {
 					finish = resolve
@@ -1038,7 +1042,7 @@ describe("Cline", () => {
 			requiresHuman: true,
 		})
 		const review = vi
-			.spyOn(reviewer, "reviewInlineCommand")
+			.spyOn(reviewProcess, "runCommandReview")
 			.mockResolvedValue({ decision: "wait", reason: "依赖不可见，需要人工检查" })
 		const pending = task.ask("command", "python x.py", false, undefined, false, task.cwd)
 		await vi.waitFor(() => expect(task.clineMessages.at(-1)?.commandReview?.status).toBe("wait"))
@@ -1090,7 +1094,7 @@ describe("Cline", () => {
 			manualReviewReason: "外层 shell 可能改变执行内容，需人工确认。",
 		})
 		const review = vi
-			.spyOn(reviewer, "reviewInlineCommand")
+			.spyOn(reviewProcess, "runCommandReview")
 			.mockResolvedValue({ decision: "allow", reason: "看起来只读" })
 		const pending = task.ask("command", command, false, undefined, false, task.cwd)
 		expect((await pending).response).toBe("yesButtonClicked")
@@ -1134,7 +1138,7 @@ describe("Cline", () => {
 			},
 		)
 		const review = vi
-			.spyOn(reviewer, "reviewInlineCommand")
+			.spyOn(reviewProcess, "runCommandReview")
 			.mockResolvedValue({ decision: "allow", reason: "看起来安全" })
 		vi.mocked(pWaitFor).mockImplementationOnce(async (predicate) => {
 			for (let i = 0; i < 200; i++) {
@@ -1198,7 +1202,7 @@ describe("Cline", () => {
 		})
 		vi.spyOn(reviewer, "isCommandSnapshotUnchanged").mockResolvedValue(true)
 		const review = vi
-			.spyOn(reviewer, "reviewInlineCommand")
+			.spyOn(reviewProcess, "runCommandReview")
 			.mockResolvedValue({ decision: "allow", reason: "只查询版本" })
 		;(vscode.window as any).showInformationMessage = vi.fn()
 		vi.mocked(pWaitFor).mockImplementationOnce(async (predicate) => {
@@ -1248,7 +1252,7 @@ describe("Cline", () => {
 			.mockResolvedValue({ command: "python -c 'print(42)'", cwd: task.cwd, cwdRealPath: task.cwd })
 		const unchanged = vi.spyOn(reviewer, "isCommandSnapshotUnchanged").mockResolvedValue(true)
 		let finish!: (result: reviewer.CommandReviewResult) => void
-		const review = vi.spyOn(reviewer, "reviewInlineCommand").mockImplementation(
+		const review = vi.spyOn(reviewProcess, "runCommandReview").mockImplementation(
 			() =>
 				new Promise((resolve) => {
 					finish = resolve

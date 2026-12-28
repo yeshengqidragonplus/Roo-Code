@@ -648,8 +648,8 @@ export function explainReviewerFailure(error: unknown): string {
 
 /** Fail closed unless the model provides both a supported decision and a concise explanation. */
 export async function reviewInlineCommand(
-	api: ApiHandler,
-	mode: ModeConfig,
+	api: Pick<ApiHandler, "createMessage">,
+	mode: Pick<ModeConfig, "roleDefinition" | "customInstructions">,
 	taskId: string,
 	command: string,
 	cwd: string,

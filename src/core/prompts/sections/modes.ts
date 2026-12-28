@@ -25,6 +25,7 @@ export async function getModesSection(
 	if (runtimeMode?.workgroup) {
 		const leadModeSlug = runtimeMode.workgroup.leadModeSlug
 		const colleagueSlugs = new Set(runtimeMode.workgroup.colleagueSlugs)
+		if (runtimeMode.workgroup.reviewerModeSlug) colleagueSlugs.delete(runtimeMode.workgroup.reviewerModeSlug)
 		// The lead executes the workgroup itself; listing it as a colleague would
 		// invite self-delegation. Hidden modes stay delegable via new_task but are
 		// never advertised.
@@ -42,6 +43,7 @@ export async function getModesSection(
 WORKGROUP COLLEAGUES
 
 You are working as ${leadName} in the "${runtimeMode.name}" workgroup.
+Command approval is handled by the host. Never delegate approval to a colleague or present a review decision as the final task result. Continue the user's task after each approved command.
 Delegate specialized work only with \`new_task\` and only to the colleagues below. Their professional tools, MCP servers and Skills are loaded only inside their delegated task; do not attempt to use or reproduce those tools yourself.
 Before each execute_command tool call, output exactly one JSON object as the entire immediately preceding text message: {"command":"the exact command passed to the tool","items":[{"id":"command-1","safetyScore":2,"decision":"allow","reason":"specific explanation"}]}. Number each shell command command-1, command-2, etc. and each referenced script script-1, script-2, etc.; include every item exactly once. Scores are integers 0 (dangerous), 1 (uncertain or moderate risk), 2 (low risk). Use decision "wait" if unsafe or uncertain; never invent script contents. This self-assessment does not override approval rules. If you cannot assess a script or its dependencies, use "wait" and explain why. The JSON must appear before the tool call, not in a prior request.
 ${colleagues

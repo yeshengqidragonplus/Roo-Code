@@ -639,7 +639,7 @@ describe("newTaskTool delegation flow", () => {
 		vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({ get: vi.fn().mockReturnValue(false) } as any)
 	})
 
-	it("rejects a workgroup lead delegating to itself", async () => {
+	it.each([false, true])("rejects delegation to the lead or reserved reviewer (reviewer=%s)", async (reviewer) => {
 		const providerSpy = {
 			getState: vi.fn().mockResolvedValue({ mode: "zhangu-game-studio", customModes: [] }),
 			delegateParentAndOpenChild: vi.fn(),
@@ -656,7 +656,11 @@ describe("newTaskTool delegation flow", () => {
 			name: "战鼓工作室",
 			roleDefinition: "group",
 			groups: ["read"],
-			workgroup: { leadModeSlug: "arthur", colleagueSlugs: ["arthur", "unity-operator"] },
+			workgroup: {
+				leadModeSlug: reviewer ? "other" : "arthur",
+				reviewerModeSlug: reviewer ? "arthur" : undefined,
+				colleagueSlugs: ["arthur", "unity-operator"],
+			},
 		}
 		const arthur = { slug: "arthur", name: "Arthur", roleDefinition: "lead", groups: ["read"] }
 		vi.mocked(getModeBySlug).mockImplementation((slug) =>
@@ -676,7 +680,9 @@ describe("newTaskTool delegation flow", () => {
 
 		expect(mockAskApproval).not.toHaveBeenCalled()
 		expect(providerSpy.delegateParentAndOpenChild).not.toHaveBeenCalled()
-		expect(mockPushToolResult).toHaveBeenCalledWith(expect.stringContaining("not a colleague"))
+		expect(mockPushToolResult).toHaveBeenCalledWith(
+			expect.stringContaining(reviewer ? "reserved" : "not a colleague"),
+		)
 	})
 
 	it("delegates to provider and does not call legacy startSubtask", async () => {

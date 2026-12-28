@@ -89,6 +89,15 @@ describe("getModesSection", () => {
 	})
 
 	describe("workgroup runtime mode", () => {
+		it("does not advertise the safety reviewer as a normal delegate", async () => {
+			const group = {
+				...workgroupMode,
+				workgroup: { ...workgroupMode.workgroup!, reviewerModeSlug: "web-researcher" },
+			}
+			const result = await getModesSection(mockContext, group.slug, [group, ...allModes])
+			expect(result).toContain("kb-researcher")
+			expect(result).not.toContain("web-researcher")
+		})
 		it("lists only colleagues, excluding the lead and non-members", async () => {
 			const result = await getModesSection(mockContext, "zhangu-game-studio", [workgroupMode, ...allModes])
 

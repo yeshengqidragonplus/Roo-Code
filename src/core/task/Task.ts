@@ -96,9 +96,9 @@ import {
 	explainCommandReviewUnavailable,
 	explainReviewerFailure,
 	reviewFollowupChoice,
-	reviewInlineCommand,
 	withReviewerTimeout,
 } from "../auto-approval/reviewer"
+import { runCommandReview } from "../auto-approval/reviewProcess"
 
 // prompts
 import { formatResponse } from "../prompts/responses"
@@ -202,6 +202,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	public reviewerChoiceEnabled: boolean
 	public reviewerSecurityEnabled: boolean
 	private activeSecurityReview?: symbol
+	private reviewController?: AbortController
 	readonly taskId: string
 	readonly rootTaskId?: string
 	readonly parentTaskId?: string
@@ -1540,6 +1541,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			const snapshot = text && commandCwd ? await prepareUnrestrictedEvidence(text, commandCwd) : undefined
 			ruleSnapshot = snapshot
 			const assessment = assessUnrestrictedCommand(snapshot)
+			provider?.log?.(
+				`[command-approval] ${JSON.stringify({ event: "high_trust_check", taskId: this.taskId, askTs, scripts: snapshot?.scripts?.length, decision: assessment.allowed ? "allow" : "ask", captureBlocked: !!snapshot?.autoApprovalBlockedReason })}`,
+			)
 			let allowed = assessment.allowed && !!snapshot && (await isCommandSnapshotUnchanged(snapshot))
 			let reason = allowed
 				? assessment.reason
@@ -1638,11 +1642,19 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		}
 		if (type === "command") {
 			provider?.log?.(
-				`[command-approval] ${JSON.stringify({ event: "decision", taskId: this.taskId, askTs, workgroup: isWorkgroup, approvalMode: state?.autoApprovalMode ?? "legacy", autoApprovalEnabled: state?.autoApprovalEnabled === true, alwaysAllowExecute: state?.alwaysAllowExecute === true, reviewerEnabled: isWorkgroup && this.reviewerSecurityEnabled, snapshotAvailable: !!commandSnapshot, projectTrusted: workgroupCommandTrusted ?? null, calculated: calculatedApproval.decision, effective: approval.decision })}`,
+				`[command-approval] ${JSON.stringify({ event: "decision", taskId: this.taskId, askTs, workgroup: isWorkgroup, tier: effectiveTier, tierEnabled, approvalMode: state?.autoApprovalMode ?? "legacy", autoApprovalEnabled: state?.autoApprovalEnabled === true, alwaysAllowExecute: state?.alwaysAllowExecute === true, reviewerEnabled: isWorkgroup && this.reviewerSecurityEnabled, snapshotAvailable: !!(ruleSnapshot ?? commandSnapshot), projectTrusted: workgroupCommandTrusted ?? null, calculated: calculatedApproval.decision, effective: approval.decision })}`,
 			)
 		}
 
 		const securityReviewToken = Symbol("security-review")
+		let deferredInteraction = false
+		const requireInteraction = () => {
+			const message = this.findMessageByTimestamp(askTs)
+			if (!message || this.abort || this.askResponse !== undefined || this.lastMessageTs !== askTs) return
+			this.interactiveAsk = message
+			this.emit(RooCodeEventName.TaskInteractive, this.taskId)
+			provider?.postMessageToWebview({ type: "interactionRequired" })
+		}
 		const publishCommandReview = async (review: NonNullable<ClineMessage["commandReview"]>) => {
 			if (
 				this.abort ||
@@ -1719,17 +1731,23 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 						this.lastMessageTs !== askTs
 					)
 						return
+					const controller = new AbortController()
+					this.reviewController = controller
 					const result = await withReviewerTimeout(
-						reviewInlineCommand(
+						runCommandReview(
 							reviewer.api,
 							reviewer.mode,
-							this.taskId,
+							crypto.randomUUID(),
 							command,
 							commandCwd,
 							this.getReviewerTaskContext(),
 							snapshot,
+							controller.signal,
 						),
-					)
+					).finally(() => {
+						controller.abort()
+						if (this.reviewController === controller) this.reviewController = undefined
+					})
 					if (!result) {
 						await publishCommandReview({
 							status: "wait",
@@ -1788,12 +1806,19 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 							scriptSha256: snapshot.sha256,
 						})
 						const stillUnchanged = await isCommandSnapshotUnchanged(snapshot)
-						const stillReviewer = await this.isCurrentWorkgroupReviewer(reviewer.mode.slug)
+						const latestState = await provider?.getState()
+						const stillReviewer =
+							!!latestState &&
+							latestState.autoApprovalTierEnabled !== false &&
+							(latestState.autoApprovalTier ?? "sandbox") === "sandbox" &&
+							(await this.isCurrentWorkgroupReviewer(reviewer.mode.slug))
 						const stillMode = (await this.getTaskMode()) === reviewOriginMode
-						if (!stillUnchanged) {
+						if (!stillUnchanged || !stillReviewer || !stillMode) {
 							await publishCommandReview({
 								status: "wait",
-								reason: "审核后脚本或工作目录发生变化，未自动执行，请重新检查。",
+								reason: !stillUnchanged
+									? "审核后脚本或工作目录发生变化，未自动执行，请重新检查。"
+									: "审核期间档位、模式或审核员发生变化，请人工检查。",
 								reviewer: reviewer.mode.name,
 								scriptPath: snapshot.scriptPath,
 								scriptSha256: snapshot.sha256,
@@ -1801,8 +1826,6 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 							return
 						}
 						if (
-							!stillReviewer ||
-							!stillMode ||
 							!this.reviewerSecurityEnabled ||
 							this.activeSecurityReview !== securityReviewToken ||
 							this.abort ||
@@ -1817,7 +1840,6 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 						provider?.log?.(
 							`[command-approval] ${JSON.stringify({ event: "reviewer_approve", taskId: this.taskId, askTs })}`,
 						)
-						void vscode.window.showInformationMessage(`审核同事 ${reviewer.mode.name} 已允许本次命令`)
 						this.approveAsk()
 					}
 				} catch (error) {
@@ -1828,6 +1850,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 						status: "wait",
 						reason: explainReviewerFailure(error),
 					})
+				} finally {
+					if (this.activeSecurityReview === securityReviewToken) this.activeSecurityReview = undefined
+					if (deferredInteraction && this.activeReviewerAsk === reviewerAskToken) requireInteraction()
 				}
 			})()
 		}
@@ -1854,7 +1879,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 							reviewFollowupChoice(
 								reviewer.api,
 								reviewer.mode,
-								this.taskId,
+								crypto.randomUUID(),
 								question,
 								suggest,
 								this.getReviewerTaskContext(),
@@ -1959,7 +1984,8 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		const isMessageQueued = !this.messageQueueService.isEmpty()
 		// Keep queued user messages intact during command_output asks. Those asks
 		// are terminal flow-control, not conversational turns.
-		const shouldDrainQueuedMessageForAsk = type !== "command_output" && !(isWorkgroup && type === "command")
+		const shouldDrainQueuedMessageForAsk =
+			type !== "command_output" && !(type === "command" && (isWorkgroup || effectiveTier !== "legacy"))
 		const isStatusMutable = !partial && isBlocking && !isMessageQueued && approval.decision === "ask"
 
 		if (isStatusMutable) {
@@ -1968,13 +1994,8 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			if (isInteractiveAsk(type)) {
 				timeouts.push(
 					setTimeout(() => {
-						const message = this.findMessageByTimestamp(askTs)
-
-						if (message) {
-							this.interactiveAsk = message
-							this.emit(RooCodeEventName.TaskInteractive, this.taskId)
-							provider?.postMessageToWebview({ type: "interactionRequired" })
-						}
+						if (this.activeSecurityReview === securityReviewToken) deferredInteraction = true
+						else requireInteraction()
 					}, statusMutationTimeout),
 				)
 			} else if (isResumableAsk(type)) {
@@ -2141,6 +2162,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	}
 
 	handleWebviewAskResponse(askResponse: ClineAskResponse, text?: string, images?: string[]) {
+		this.reviewController?.abort()
 		this.activeSecurityReview = undefined
 		this.scheduledReplyAsk = undefined
 		// Any response closes this review slot before asynchronous reviewer work can finish.
@@ -2196,6 +2218,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	public setReviewerSecurityEnabled(enabled: boolean): void {
 		this.reviewerSecurityEnabled = enabled
 		if (!enabled) {
+			this.reviewController?.abort()
 			this.activeSecurityReview = undefined
 			const message = this.lastMessageTs ? this.findMessageByTimestamp(this.lastMessageTs) : undefined
 			if (
@@ -3050,6 +3073,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	}
 
 	public async abortTask(isAbandoned = false) {
+		this.reviewController?.abort()
 		// Aborting task
 
 		// Will stop any autonomously running promises.

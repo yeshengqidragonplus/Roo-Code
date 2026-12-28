@@ -175,6 +175,14 @@ export class NewTaskTool extends BaseTool<"new_task"> {
 			// A workgroup coordinator may delegate only to colleagues explicitly
 			// configured for that group. Plain Modes retain Roo's original behavior.
 			const parentMode = getModeBySlug(await task.getTaskMode(), state?.customModes)
+			if (parentMode?.workgroup?.reviewerModeSlug === mode) {
+				pushToolResult(
+					formatResponse.toolError(
+						"This reviewer is reserved for automatic background checks. Call the command tool directly and continue the original task.",
+					),
+				)
+				return
+			}
 			if (
 				parentMode?.workgroup &&
 				(!parentMode.workgroup.colleagueSlugs.includes(mode) || mode === parentMode.workgroup.leadModeSlug)
