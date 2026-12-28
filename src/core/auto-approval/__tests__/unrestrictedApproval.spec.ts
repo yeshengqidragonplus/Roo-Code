@@ -25,7 +25,29 @@ describe("high trust command checks", () => {
 			const loop =
 				"set PYTHONUTF8=1&& (for %a in (1 2 3) do @python tools/sample.py index %a 300) > result.txt 2>&1"
 			const tail = `powershell -NoProfile -Command "Select-String -Path result.txt -Pattern '^target| -> ' | ForEach-Object { $_.Line }"`
+			const redirected = "python -u tools/sample.py test > result.txt 2>&1 && " + tail + " 2>nul | more +0"
 			for (const [text, count] of [
+				[
+					String.raw`dir /b /s Demo\Assets\Scripts\*.cs | findstr /v "\\Game\\" && echo === && findstr /s /m /c:"DemoSceneBuilder" Demo\Assets\Editor\*.cs 2>nul`,
+					0,
+				],
+				[
+					'powershell -NoProfile -Command "Get-Content Demo/MainScene.prefab -TotalCount 120 | Select-Object -Last 60"',
+					0,
+				],
+				[
+					'if exist output/verify.txt (powershell -NoProfile -Command "Get-Content output/verify.txt -TotalCount 60") else (echo NO_VERIFY)',
+					0,
+				],
+				[
+					'if exist Demo/Library (dir /b Demo/Library | findstr /i "Assembly-CSharp") else (echo NO_Library)',
+					0,
+				],
+				[
+					'powershell -NoProfile -Command "$l=Get-Content sample.txt; $l[400..($l.Count-1)] -join \\"`n\\" | Select-String test | ForEach-Object { $_.Line }" 2>nul | more +0',
+					0,
+				],
+				[redirected, 1],
 				[loop + " & " + tail, 1],
 				[
 					`set PYTHONUTF8=1&& python -c "print('test')" > result.txt 2>&1 & powershell -NoProfile -Command "Get-Content result.txt -Encoding UTF8"`,
@@ -39,6 +61,7 @@ describe("high trust command checks", () => {
 				expect(evidence?.scripts).toHaveLength(count)
 			}
 			await fs.writeFile(file, "rm x")
+			expect(assessUnrestrictedCommand(await prepareUnrestrictedEvidence(redirected, cwd)).reason).toContain("rm")
 			expect(
 				assessUnrestrictedCommand(await prepareUnrestrictedEvidence(loop + " & " + tail, cwd)).reason,
 			).toContain("rm")

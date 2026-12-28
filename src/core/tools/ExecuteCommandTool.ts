@@ -347,6 +347,9 @@ export async function executeCommandInTerminal(
 
 			// Mark that we've asked to prevent multiple concurrent asks
 			hasAskedForCommandOutput = true
+			provider?.log?.(
+				`[command-approval] ${JSON.stringify({ event: "terminal_output_controls", taskId: task.taskId, executionId })}`,
+			)
 
 			try {
 				const { response, text, images } = await task.ask("command_output", "")

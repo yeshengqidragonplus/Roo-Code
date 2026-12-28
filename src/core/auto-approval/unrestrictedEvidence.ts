@@ -14,8 +14,15 @@ const interpreter =
 // interpreter names and never parse a quoted PowerShell pipeline as outer CMD.
 function shellWords(command: string): string[][] {
 	const rows: string[][] = [[]]
-	for (const match of command.matchAll(/"((?:\\"|[^"])*)"|'([^']*)'|([;&|(){}<>\r\n])|([^\s;&|(){}<>"']+)|(["'])/g)) {
+	// Pair backslashes before a quote: an even run closes a Windows path;
+	// an odd run escapes the quote in an inline PowerShell expression.
+	for (const match of command.matchAll(
+		/"((?:\\[\s\S]|[^"\\])*)"|'([^']*)'|([;&|(){}<>\r\n])|([^\s;&|(){}<>"']+)|(["'])/g,
+	)) {
 		if (match[5]) throw new Error("quote")
+		// A standalone descriptor immediately followed by a redirection is
+		// not an argument. Still scan the rest of the pipeline normally.
+		if (match[4] && /^[0-9]$/.test(match[4]) && /^[<>]/.test(command.slice(match.index! + 1))) continue
 		if (match[3]) rows.push([])
 		else rows[rows.length - 1].push(match[1]?.replace(/\\"/g, '"') ?? match[2] ?? match[4])
 	}
