@@ -1,5 +1,9 @@
 # 打包输出路径
 
+## 0.0.8 重打（2026-12-28，SHA 9b939b641）
+
+修复高信任下 Windows 路径闭引号与输出重定向误判；群组安全审核使用独立子进程，避免普通派单接管会话。相关测试 164 项通过、4 项跳过，类型检查、全仓库 lint 和构建通过。审核子进程使用模拟模型验证，未实测真实模型。已核对 `bin/qcode-0.0.8.vsix`（39,725,005 bytes）版本、Webview 完整 SHA `9b939b641b2c8fdfe24cd3ea5b3cd6851fe41099` 及 `extension/dist/workers/commandReviewer.js`（5,266 bytes）和扩展引用。VSIX SHA-256：`196231194BE0B45372D53BFCE3C57AD470FF9DFABAFCD07D025D3F1CE2084A42`。
+
 ## 0.0.8 重打（2026-12-28，SHA 111bcb242）
 
 高信任分层解析 CMD 循环及内嵌 PowerShell，补充读取失败诊断；模式可单独选择并行命令。后端 67 项、界面 18 项测试通过，类型检查、全仓库 lint 和构建通过。已核对 `bin/qcode-0.0.8.vsix`（39,720,638 bytes）的版本 `0.0.8`、Webview 完整 SHA `111bcb24266c88134b11c202328295d8fbaa7b17`、中英文界面中的工具标识及扩展端 `execute_commands_parallel`。VSIX SHA-256：`FE6DC9FA484E163C096680E88465ACE34AA55FA0E415F6A669B5E2160D2F003C`。
