@@ -55,27 +55,21 @@ const executeCommand = {
 
 export default executeCommand
 
-export const batchEnabledCommand = {
-	...executeCommand,
+export const parallelCommands = {
+	type: "function",
 	function: {
-		...executeCommand.function,
+		name: "execute_commands_parallel",
 		description:
-			EXECUTE_COMMAND_DESCRIPTION +
-			`
-
-High Trust: for 2–4 independent, non-interactive, short-lived commands, prefer a JSON array in command instead of shell jobs. Each runs in its own shell with the same cwd after all approvals. Never batch commands that depend on each other or modify another command's inputs. Set timeout to null. Results follow input order.
-Example: {"command":["python tools/a.py","python tools/b.py"],"cwd":null,"timeout":null}`,
+			"Run 2–4 independent short, non-interactive commands concurrently in separate shells with the same cwd. Prefer this over shell jobs for independent scripts. All approvals must finish before launch; results are in input order. Never batch dependent commands, shared writes or commands that modify another command's inputs.",
+		strict: true,
 		parameters: {
-			...executeCommand.function.parameters,
+			type: "object",
 			properties: {
-				...executeCommand.function.parameters.properties,
-				command: {
-					anyOf: [
-						executeCommand.function.parameters.properties.command,
-						{ type: "array", items: { type: "string" }, minItems: 2, maxItems: 4 },
-					],
-				},
+				commands: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 4 },
+				cwd: executeCommand.function.parameters.properties.cwd,
 			},
+			required: ["commands", "cwd"],
+			additionalProperties: false,
 		},
 	},
 } satisfies OpenAI.Chat.ChatCompletionTool

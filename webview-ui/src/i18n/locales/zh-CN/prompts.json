@@ -17,6 +17,7 @@
 		"select": "选择要用于此模式的API配置"
 	},
 	"tools": {
+		"parallelCommands": "并行执行命令（仅高信任）",
 		"title": "可用功能",
 		"builtInModesText": "内置模式的可用功能不能被修改",
 		"editTools": "编辑功能",

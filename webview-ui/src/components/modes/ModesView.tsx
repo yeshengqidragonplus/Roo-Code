@@ -134,6 +134,8 @@ function getGroupName(group: GroupEntry): ToolGroup {
 
 const ModesView = () => {
 	const { t } = useAppTranslation()
+	const toolLabel = (tool: ToolName) =>
+		tool === "execute_commands_parallel" ? t("prompts:tools.parallelCommands") : (nativeToolLabels[tool] ?? tool)
 
 	const {
 		customModePrompts,
@@ -1356,6 +1358,7 @@ const ModesView = () => {
 									<Button
 										variant="ghost"
 										size="icon"
+										data-testid="edit-native-tools"
 										onClick={() => setIsToolsEditMode(!isToolsEditMode)}>
 										<span
 											className={`codicon codicon-${isToolsEditMode ? "check" : "edit"}`}></span>
@@ -1384,9 +1387,10 @@ const ModesView = () => {
 											{getSelectableTools(group).map((tool) => (
 												<VSCodeCheckbox
 													key={tool}
+													data-testid={`native-tool-${tool}`}
 													checked={selected.has(tool)}
 													onChange={handleNativeToolChange(tool, group, customMode)}>
-													{nativeToolLabels[tool] ?? tool}
+													{toolLabel(tool)}
 												</VSCodeCheckbox>
 											))}
 										</div>
@@ -1407,7 +1411,7 @@ const ModesView = () => {
 									if (currentMode?.nativeToolNames !== undefined) {
 										const displayTools = currentMode.nativeToolNames
 											.filter((tool) => tool !== "use_mcp_tool" && tool !== "access_mcp_resource")
-											.map((tool) => nativeToolLabels[tool] ?? tool)
+											.map(toolLabel)
 										if (enabledGroups.some((group) => getGroupName(group) === "mcp")) {
 											displayTools.push("MCP 服务")
 										}

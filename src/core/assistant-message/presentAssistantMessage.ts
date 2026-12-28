@@ -23,7 +23,7 @@ import { searchReplaceTool } from "../tools/SearchReplaceTool"
 import { editFileTool } from "../tools/EditFileTool"
 import { applyPatchTool } from "../tools/ApplyPatchTool"
 import { searchFilesTool } from "../tools/SearchFilesTool"
-import { executeCommandTool } from "../tools/ExecuteCommandTool"
+import { executeCommandTool, parallelCommandsTool } from "../tools/ExecuteCommandTool"
 import { aimindRecallTool } from "../tools/AimindRecallTool"
 import { useMcpToolTool } from "../tools/UseMcpToolTool"
 import { accessMcpResourceTool } from "../tools/AccessMcpResourceTool"
@@ -350,6 +350,8 @@ export async function presentAssistantMessage(cline: Task) {
 				switch (block.name) {
 					case "execute_command":
 						return `[${block.name} for '${block.params.command}']`
+					case "execute_commands_parallel":
+						return `[${block.name} for ${block.params.commands}]`
 					case "read_file":
 						// Prefer native typed args when available; fall back to legacy params
 						// Check if nativeArgs exists (native protocol)
@@ -812,6 +814,13 @@ export async function presentAssistantMessage(cline: Task) {
 					break
 				case "search_files":
 					await searchFilesTool.handle(cline, block as ToolUse<"search_files">, {
+						askApproval,
+						handleError,
+						pushToolResult,
+					})
+					break
+				case "execute_commands_parallel":
+					await parallelCommandsTool.handle(cline, block as ToolUse<"execute_commands_parallel">, {
 						askApproval,
 						handleError,
 						pushToolResult,

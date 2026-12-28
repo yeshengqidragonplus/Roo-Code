@@ -26,6 +26,7 @@ export interface TextContent {
 
 export const toolParamNames = [
 	"command",
+	"commands",
 	"path",
 	"content",
 	"regex",
@@ -109,7 +110,8 @@ export type NativeToolArgs = {
 	}
 	read_command_output: { artifact_id: string; search?: string; offset?: number; limit?: number }
 	attempt_completion: { result: string }
-	execute_command: { command: string | string[]; cwd?: string; timeout?: number | null }
+	execute_command: { command: string; cwd?: string; timeout?: number | null }
+	execute_commands_parallel: { commands: string[]; cwd?: string | null }
 	apply_diff: { path: string; diff: string }
 	edit: { file_path: string; old_string: string; new_string: string; replace_all?: boolean }
 	search_and_replace: { file_path: string; old_string: string; new_string: string; replace_all?: boolean }
@@ -284,6 +286,7 @@ export type ToolGroupConfig = {
 
 export const TOOL_DISPLAY_NAMES: Record<ToolName, string> = {
 	execute_command: "run commands",
+	execute_commands_parallel: "run independent commands in parallel (High Trust only)",
 	read_file: "read files",
 	aimind_recall: "query an authorized AIMind knowledge base",
 	read_command_output: "read command output",
@@ -323,7 +326,7 @@ export const TOOL_GROUPS: Record<ToolGroup, ToolGroupConfig> = {
 		customTools: ["edit", "search_replace", "edit_file", "apply_patch"],
 	},
 	command: {
-		tools: ["execute_command", "read_command_output"],
+		tools: ["execute_command", "execute_commands_parallel", "read_command_output"],
 	},
 	mcp: {
 		tools: ["use_mcp_tool", "access_mcp_resource"],

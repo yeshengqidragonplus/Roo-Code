@@ -44,6 +44,36 @@ describe("PromptsView", () => {
 		vitest.clearAllMocks()
 	})
 
+	it("adds parallel commands without removing the existing command permission", async () => {
+		renderPromptsView({
+			mode: "runner",
+			customModes: [
+				{
+					slug: "runner",
+					name: "Runner",
+					roleDefinition: "Runner",
+					groups: ["command"],
+					nativeToolNames: ["execute_command"],
+					source: "project",
+				},
+			],
+		})
+		fireEvent.click(screen.getByTestId("edit-native-tools"))
+		const parallel = await screen.findByTestId("native-tool-execute_commands_parallel")
+		fireEvent(parallel, new CustomEvent("change", { bubbles: true, detail: { target: { checked: true } } }))
+		await waitFor(() =>
+			expect(vscode.postMessage).toHaveBeenCalledWith(
+				expect.objectContaining({
+					type: "updateCustomMode",
+					slug: "runner",
+					modeConfig: expect.objectContaining({
+						nativeToolNames: ["execute_command", "execute_commands_parallel"],
+					}),
+				}),
+			),
+		)
+	})
+
 	it("applies multiple switch targets without switching chat modes", async () => {
 		renderPromptsView({
 			mode: "owner",

@@ -47,6 +47,39 @@ describe("buildNativeToolsArrayWithRestrictions - per-server mode visibility", (
 		{ name: "docs-server", toolNames: ["search"] },
 	])
 
+	it.each([true, false])(
+		"filters the parallel tool independently in High Trust and restricted providers (%s)",
+		async (includeAllToolsWithRestrictions) => {
+			for (const selected of ["execute_command", "execute_commands_parallel"] as const) {
+				for (const allowCommandBatch of [true, false]) {
+					const result = await buildNativeToolsArrayWithRestrictions({
+						provider: makeProvider(mcpHub),
+						cwd: "/test",
+						mode: "runner",
+						customModes: [
+							{
+								slug: "runner",
+								name: "Runner",
+								roleDefinition: "Runner",
+								groups: ["command"],
+								nativeToolNames: [selected],
+							},
+						],
+						experiments: undefined,
+						apiConfiguration: undefined,
+						allowCommandBatch,
+						includeAllToolsWithRestrictions,
+					})
+					const names = result.allowedFunctionNames ?? getToolNames(result.tools as any)
+					expect(names.includes("execute_command")).toBe(selected === "execute_command")
+					expect(names.includes("execute_commands_parallel")).toBe(
+						allowCommandBatch && selected === "execute_commands_parallel",
+					)
+				}
+			}
+		},
+	)
+
 	it.each([false, true])(
 		"omits switching from tools and suggestions without targets (all=%s)",
 		async (includeAllToolsWithRestrictions) => {

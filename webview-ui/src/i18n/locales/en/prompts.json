@@ -17,6 +17,7 @@
 		"select": "Select which API configuration to use for this mode"
 	},
 	"tools": {
+		"parallelCommands": "Run commands in parallel (High Trust only)",
 		"title": "Available Tools",
 		"builtInModesText": "Tools for built-in modes cannot be modified",
 		"editTools": "Edit tools",

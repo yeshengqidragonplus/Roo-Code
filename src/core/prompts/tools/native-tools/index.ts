@@ -7,7 +7,7 @@ import askFollowupQuestion from "./ask_followup_question"
 import attemptCompletion from "./attempt_completion"
 import codebaseSearch from "./codebase_search"
 import editTool from "./edit"
-import executeCommand, { batchEnabledCommand } from "./execute_command"
+import executeCommand, { parallelCommands } from "./execute_command"
 import generateImage from "./generate_image"
 import listFiles from "./list_files"
 import newTask from "./new_task"
@@ -58,7 +58,8 @@ export function getNativeTools(options: NativeToolsOptions = {}): OpenAI.Chat.Ch
 		askFollowupQuestion,
 		attemptCompletion,
 		codebaseSearch,
-		options.allowCommandBatch ? batchEnabledCommand : executeCommand,
+		executeCommand,
+		...(options.allowCommandBatch ? [parallelCommands] : []),
 		generateImage,
 		listFiles,
 		newTask,

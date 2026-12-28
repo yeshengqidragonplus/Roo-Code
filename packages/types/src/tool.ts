@@ -23,6 +23,7 @@ export type ToolGroup = z.infer<typeof toolGroupsSchema>
 
 export const toolNames = [
 	"execute_command",
+	"execute_commands_parallel",
 	"read_file",
 	"aimind_recall",
 	"read_command_output",

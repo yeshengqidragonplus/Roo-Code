@@ -24,7 +24,7 @@ import { executeCommandBatch } from "./commandBatch"
 class ShellIntegrationError extends Error {}
 
 interface ExecuteCommandParams {
-	command: string | string[]
+	command: string
 	cwd?: string
 	timeout?: number | null
 }
@@ -37,6 +37,29 @@ export function resolveAgentTimeoutMs(timeoutSeconds: number | null | undefined)
 	// background timeouts.
 	return process.env.ROO_CLI_RUNTIME === "1" ? 0 : requestedAgentTimeout
 }
+
+class ParallelCommandsTool extends BaseTool<"execute_commands_parallel"> {
+	readonly name = "execute_commands_parallel" as const
+
+	async execute(
+		{ commands, cwd }: { commands: string[]; cwd?: string | null },
+		task: Task,
+		callbacks: ToolCallbacks,
+	) {
+		const config = vscode.workspace.getConfiguration(Package.name)
+		const timeout = config.get<number>("commandExecutionTimeout", 0) * 1000
+		const allowlist = config.get<string[]>("commandTimeoutAllowlist", [])
+		await executeCommandBatch(
+			task,
+			callbacks,
+			commands.map((c) => unescapeHtmlEntities(c)),
+			cwd ? path.resolve(task.cwd, cwd) : task.cwd,
+			(c) => (allowlist.some((prefix) => c.startsWith(prefix.trim())) ? 0 : timeout),
+		)
+	}
+}
+
+export const parallelCommandsTool = new ParallelCommandsTool()
 
 export class ExecuteCommandTool extends BaseTool<"execute_command"> {
 	readonly name = "execute_command" as const
@@ -54,19 +77,6 @@ export class ExecuteCommandTool extends BaseTool<"execute_command"> {
 			}
 
 			const reviewCwd = customCwd ? path.resolve(task.cwd, customCwd) : task.cwd
-			if (Array.isArray(command)) {
-				const config = vscode.workspace.getConfiguration(Package.name)
-				const timeout = config.get<number>("commandExecutionTimeout", 0) * 1000
-				const allowlist = config.get<string[]>("commandTimeoutAllowlist", [])
-				await executeCommandBatch(
-					task,
-					callbacks,
-					command.map((c) => unescapeHtmlEntities(c)),
-					reviewCwd,
-					(c) => (allowlist.some((prefix) => c.startsWith(prefix.trim())) ? 0 : timeout),
-				)
-				return
-			}
 			const canonicalCommand = unescapeHtmlEntities(command)
 
 			const ignoredFileAttemptedToAccess = task.rooIgnoreController?.validateCommand(canonicalCommand)
@@ -176,7 +186,6 @@ export class ExecuteCommandTool extends BaseTool<"execute_command"> {
 
 	override async handlePartial(task: Task, block: ToolUse<"execute_command">): Promise<void> {
 		const command = block.params.command
-		if (command?.startsWith("[")) return
 		await task.ask("command", command ?? "", block.partial).catch(() => {})
 	}
 }

@@ -63,15 +63,22 @@ describe("High Trust command batches", () => {
 		const parse = (command: string[]) =>
 			NativeToolCallParser.parseToolCall({
 				id: "batch",
-				name: "execute_command",
-				arguments: JSON.stringify({ command, cwd: null, timeout: null }),
+				name: "execute_commands_parallel",
+				arguments: JSON.stringify({ commands: command, cwd: null }),
 			})
-		expect(parse(commands)).toMatchObject({ nativeArgs: { command: commands } })
+		expect(parse(commands)).toMatchObject({ nativeArgs: { commands } })
+		expect(
+			NativeToolCallParser.parseToolCall({
+				id: "legacy",
+				name: "execute_command",
+				arguments: JSON.stringify({ command: commands }),
+			}),
+		).toBeNull()
 		expect(parse(["echo first", " "])).toBeNull()
 		expect(parse(Array(5).fill("echo"))).toBeNull()
-		NativeToolCallParser.startStreamingToolCall("batch", "execute_command")
+		NativeToolCallParser.startStreamingToolCall("batch", "execute_commands_parallel")
 		expect(
-			NativeToolCallParser.processStreamingChunk("batch", '{"command":["echo first",')?.nativeArgs,
+			NativeToolCallParser.processStreamingChunk("batch", '{"commands":["echo first",')?.nativeArgs,
 		).toBeUndefined()
 		expect(NativeToolCallParser.finalizeStreamingToolCall("batch")).toBeNull()
 	})

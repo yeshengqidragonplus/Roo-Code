@@ -814,17 +814,17 @@ export class NativeToolCallParser {
 					}
 					break
 
+				case "execute_commands_parallel":
+					nativeArgs = z
+						.object({
+							commands: z.array(z.string().trim().min(1)).min(2).max(4),
+							cwd: z.string().nullish(),
+						})
+						.strict()
+						.parse(args) as NativeArgsFor<TName>
+					break
 				case "execute_command":
-					if (Array.isArray(args.command)) {
-						nativeArgs = z
-							.object({
-								command: z.array(z.string().trim().min(1)).min(2).max(4),
-								cwd: z.string().nullish(),
-								timeout: z.null().optional(),
-							})
-							.strict()
-							.parse(args) as NativeArgsFor<TName>
-					} else if (typeof args.command === "string" && args.command) {
+					if (typeof args.command === "string" && args.command) {
 						nativeArgs = {
 							command: args.command,
 							cwd: args.cwd,
