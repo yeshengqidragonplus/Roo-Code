@@ -1,5 +1,9 @@
 # 打包输出路径
 
+## 0.0.8 重打（2026-12-28，SHA 111bcb242）
+
+高信任分层解析 CMD 循环及内嵌 PowerShell，补充读取失败诊断；模式可单独选择并行命令。后端 67 项、界面 18 项测试通过，类型检查、全仓库 lint 和构建通过。已核对 `bin/qcode-0.0.8.vsix`（39,720,638 bytes）的版本 `0.0.8`、Webview 完整 SHA `111bcb24266c88134b11c202328295d8fbaa7b17`、中英文界面中的工具标识及扩展端 `execute_commands_parallel`。VSIX SHA-256：`FE6DC9FA484E163C096680E88465ACE34AA55FA0E415F6A669B5E2160D2F003C`。
+
 ## 0.0.8 重打（2026-12-27，SHA 36cd524e0）
 
 高信任支持 PowerShell 多脚本解析、分批检查和 2–4 条独立命令逐条审批后并行执行，修复 Windows 无 WMIC 时的终端异常。相关测试通过 156 项、跳过 4 项，后端类型检查、全仓库 lint 和构建通过。已核对 `bin/qcode-0.0.8.vsix`（39,719,287 bytes）的版本 `0.0.8` 及 Webview 完整 SHA `36cd524e0dfcebb9abd423f6c2d7fa05bb72516f`。VSIX SHA-256：`8437AF9656DDFDC4DB614380FA76A0240475EABD0808EFBBA92DD185F0B90146`。
