@@ -16,6 +16,39 @@ const snapshot = (command: string, source?: string): CommandReviewSnapshot => ({
 })
 
 describe("high trust command checks", () => {
+	it("checks CMD loops and quoted PowerShell tails as separate commands", async () => {
+		const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "qcode-cmd-"))
+		try {
+			await fs.mkdir(path.join(cwd, "tools"))
+			const file = path.join(cwd, "tools", "sample.py")
+			await fs.writeFile(file, "print(1)")
+			const loop =
+				"set PYTHONUTF8=1&& (for %a in (1 2 3) do @python tools/sample.py index %a 300) > result.txt 2>&1"
+			const tail = `powershell -NoProfile -Command "Select-String -Path result.txt -Pattern '^target| -> ' | ForEach-Object { $_.Line }"`
+			for (const [text, count] of [
+				[loop + " & " + tail, 1],
+				[
+					`set PYTHONUTF8=1&& python -c "print('test')" > result.txt 2>&1 & powershell -NoProfile -Command "Get-Content result.txt -Encoding UTF8"`,
+					0,
+				],
+				["dir /b docs & echo === && " + tail, 0],
+				["python tools/sample.py", 1],
+			] as const) {
+				const evidence = await prepareUnrestrictedEvidence(text, cwd)
+				expect(assessUnrestrictedCommand(evidence)).toMatchObject({ allowed: true })
+				expect(evidence?.scripts).toHaveLength(count)
+			}
+			await fs.writeFile(file, "rm x")
+			expect(
+				assessUnrestrictedCommand(await prepareUnrestrictedEvidence(loop + " & " + tail, cwd)).reason,
+			).toContain("rm")
+			expect(
+				assessUnrestrictedCommand(await prepareUnrestrictedEvidence("python tools/missing.py", cwd)).reason,
+			).toContain("ENOENT")
+		} finally {
+			await fs.rm(cwd, { recursive: true, force: true })
+		}
+	}, 20000)
 	it("checks 10 scripts over 512 KiB together and lists failures in input order", async () => {
 		const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "qcode-batch-"))
 		try {

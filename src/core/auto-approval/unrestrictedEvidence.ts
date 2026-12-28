@@ -10,26 +10,80 @@ const scriptExtension = /\.(?:pyw?|js|mjs|cjs|ts|sh|ps1|bat|cmd|rb|pl|php|lua|vb
 const interpreter =
 	/^(?:python(?:\d+(?:\.\d+)?)?|py|node|bash|sh|pwsh|powershell|cmd|ruby|perl|php|lua|deno|bun)(?:\.exe)?$/i
 
-// Preserve Windows path separators and quoted spaces; separate shell operators
-// before looking for an interpreter's positional operand.
+// Split only outside quoted arguments. Keep CMD's @ prefix separate from
+// interpreter names and never parse a quoted PowerShell pipeline as outer CMD.
 function shellWords(command: string): string[][] {
 	const rows: string[][] = [[]]
-	for (const match of command.matchAll(/"([^"]*)"|'([^']*)'|([;&|(){}<>\r\n])|([^\s;&|(){}<>"']+)|(["'])/g)) {
+	for (const match of command.matchAll(/"((?:\\"|[^"])*)"|'([^']*)'|([;&|(){}<>\r\n])|([^\s;&|(){}<>"']+)|(["'])/g)) {
 		if (match[5]) throw new Error("quote")
 		if (match[3]) rows.push([])
-		else rows[rows.length - 1].push(match[1] ?? match[2] ?? match[4])
+		else rows[rows.length - 1].push(match[1]?.replace(/\\"/g, '"') ?? match[2] ?? match[4])
 	}
-	return rows.filter((row) => row.length)
+	return rows
+		.filter((row) => row.length)
+		.map((row) => {
+			const start = /^do$/i.test(row[0]) && row.length > 1 ? 1 : 0
+			const words = row.slice(start)
+			words[0] = words[0].replace(/^@/, "")
+			return words
+		})
+}
+
+async function powerShellRows(source: string) {
+	if (process.platform === "linux") return shellWords(source)
+	try {
+		return await parsePowerShellCommands(source)
+	} catch (error) {
+		throw new Error((error as NodeJS.ErrnoException).code === "ENOENT" ? "noParser" : "powershell")
+	}
+}
+
+async function commandRows(command: string) {
+	const ps = /^(?:powershell|pwsh)(?:\.exe)?$/i
+	const outer = shellWords(command)
+	if (
+		!outer.some((row) => row.some((word) => ps.test(path.win32.basename(word)))) &&
+		/\b(?:Start-Job|Start-ThreadJob|ForEach-Object|Start-Process)\b/i.test(command)
+	) {
+		return powerShellRows(command)
+	}
+	const rows: string[][] = []
+	let launches = 0
+	for (const row of outer) {
+		const exe = row.findIndex((word) => ps.test(path.win32.basename(word)))
+		const flag = row.findIndex((word, i) => i > exe && /^-(?:c|command)$/i.test(word))
+		if (exe < 0 || flag < 0) {
+			rows.push(row)
+			continue
+		}
+		// Do not guess where an unquoted body ends or discard ambiguous operands.
+		if (++launches > 4 || flag !== row.length - 2 || !row[flag + 1]) throw new Error("nested")
+		for (let i = exe + 1; i < flag; i++) {
+			if (/^-(?:NoProfile|NoLogo|NonInteractive)$/i.test(row[i])) continue
+			if (/^-ExecutionPolicy$/i.test(row[i]) && i + 1 < flag && /^\w+$/.test(row[i + 1])) {
+				i++
+				continue
+			}
+			throw new Error("nested")
+		}
+		if (exe > 0) rows.push(row.slice(0, exe))
+		rows.push(...(await powerShellRows(row[flag + 1])))
+	}
+	return rows
+}
+
+const parseReasons: Record<string, string> = {
+	quote: "外层命令的引号未闭合",
+	noParser: "未找到本机 PowerShell 解析器",
+	powershell: "PowerShell 子命令语法解析失败或超时",
+	nested: "嵌套命令参数不明确或嵌套过多",
+	dynamic: "存在动态命令名",
+	indirect: "无法确定 Start-Process 的可执行文件或脚本参数",
+	encoded: "无法检查编码命令",
 }
 
 async function explicitScripts(command: string) {
-	const wrapper =
-		/^\s*(?:powershell|pwsh)(?:\.exe)?\s+(?:(?:-NoProfile|-NoLogo|-NonInteractive|-ExecutionPolicy\s+\w+)\s+)*(?:-Command|-c)\s+(["'])([\s\S]*)\1\s*$/i.exec(
-			command,
-		)
-	const source = wrapper ? wrapper[2].replace(/\\"/g, '"') : command
-	const useAst = wrapper || /\b(?:Start-Job|Start-ThreadJob|ForEach-Object|Start-Process)\b/i.test(command)
-	const rows = useAst && process.platform !== "linux" ? await parsePowerShellCommands(source) : shellWords(source)
+	const rows = await commandRows(command)
 	const scripts = new Set<string>()
 	let changesDirectory = false
 	for (const row of rows) {
@@ -102,8 +156,9 @@ export async function prepareUnrestrictedEvidence(
 	let parsed
 	try {
 		parsed = await explicitScripts(command)
-	} catch {
-		return block("无法静态解析脚本调用或 PowerShell 语法，请人工检查。")
+	} catch (error) {
+		const reason = error instanceof Error ? parseReasons[error.message] : undefined
+		return block(`命令解析：${reason ?? "无法识别脚本调用"}，请人工检查。`)
 	}
 	const { scripts, changesDirectory } = parsed
 	if (scripts.length > 64) return block("引用的脚本超过 64 个，请拆分任务或人工审批。")
@@ -138,8 +193,11 @@ export async function prepareUnrestrictedEvidence(
 				source,
 				sha256: crypto.createHash("sha256").update(bytes).digest("hex"),
 			}
-		} catch {
-			return `无法读取脚本 ${name}，请人工审批。`
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code
+			const reason =
+				code === "ENOENT" ? "文件不存在" : code === "EACCES" || code === "EPERM" ? "没有读取权限" : "读取失败"
+			return `无法读取脚本 ${name}：${reason}（${code ?? "未知错误"}，工作目录：${scriptCwd}），请人工审批。`
 		}
 	}
 
