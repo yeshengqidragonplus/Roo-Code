@@ -1158,7 +1158,7 @@ describe("ChatView - Message Queueing Tests", () => {
 		await view.findByText("chat:runCommand.title")
 		expect(view.getByText("chat:reject.title")).toBeInTheDocument()
 
-		mockPostMessage({ clineMessages: [{ ...command, isAnswered: true }] })
+		mockPostMessage({ clineMessages: [{ ...command, isAnswered: true } as any] })
 		await waitFor(() => {
 			expect(view.queryByText("chat:runCommand.title")).not.toBeInTheDocument()
 			expect(view.queryByText("chat:reject.title")).not.toBeInTheDocument()
