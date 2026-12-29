@@ -1150,6 +1150,20 @@ describe("ChatView - Message Queueing Tests", () => {
 			}),
 		)
 	})
+
+	it("hides command approval buttons once the command ask is marked answered", async () => {
+		const view = renderChatView()
+		const command = { type: "ask", ask: "command", ts: 123, text: "python --version", partial: false } as const
+		mockPostMessage({ clineMessages: [command] })
+		await view.findByText("chat:runCommand.title")
+		expect(view.getByText("chat:reject.title")).toBeInTheDocument()
+
+		mockPostMessage({ clineMessages: [{ ...command, isAnswered: true }] })
+		await waitFor(() => {
+			expect(view.queryByText("chat:runCommand.title")).not.toBeInTheDocument()
+			expect(view.queryByText("chat:reject.title")).not.toBeInTheDocument()
+		})
+	})
 })
 
 describe("ChatView - Context Condensing Indicator Tests", () => {

@@ -233,10 +233,66 @@ describe("Cline", () => {
 				"yesButtonClicked",
 			)
 			expect(task.clineMessages.at(-1)?.commandReview?.status).toBe("allow")
+			expect(task.clineMessages.at(-1)?.isAnswered).toBe(true)
 			review.mockRestore()
 			unchanged.mockRestore()
 		},
 	)
+
+	it("replaces a provisional high trust allow with manual review when final verification throws", async () => {
+		const task = new Task({
+			provider: mockProvider,
+			apiConfiguration: mockApiConfig,
+			task: "test",
+			startTask: false,
+		})
+		vi.spyOn(mockProvider, "getState").mockResolvedValue({
+			autoApprovalTier: "unrestricted",
+			autoApprovalTierEnabled: true,
+		} as never)
+		vi.spyOn(task as any, "isWorkgroupMode").mockResolvedValue(false)
+		vi.spyOn(task as any, "addToClineMessages").mockImplementation(async (message: any) => {
+			task.clineMessages.push(message)
+		})
+		const statuses: string[] = []
+		vi.spyOn(task as any, "updateClineMessage").mockImplementation(async (message: any) => {
+			statuses.push(message.commandReview.status)
+		})
+		vi.spyOn(task as any, "saveClineMessages").mockResolvedValue(undefined)
+		const command = "python --version"
+		const review = vi
+			.spyOn(unrestrictedEvidence, "prepareUnrestrictedEvidence")
+			.mockResolvedValue({ command, cwd: task.cwd, cwdRealPath: task.cwd })
+		const unchanged = vi
+			.spyOn(reviewer, "isCommandSnapshotUnchanged")
+			.mockResolvedValueOnce(true)
+			.mockRejectedValueOnce(new Error("snapshot unavailable"))
+		vi.mocked(pWaitFor).mockImplementationOnce(async (predicate) => {
+			expect(predicate()).toBe(false)
+			expect(statuses).toEqual(["allow", "wait"])
+			expect(task.clineMessages.at(-1)?.commandReview?.reason).toContain("最终复核")
+			task.handleWebviewAskResponse("noButtonClicked")
+		})
+		expect((await task.ask("command", command, false, undefined, false, task.cwd)).response).toBe("noButtonClicked")
+		const rejected = task.clineMessages.at(-1)!
+		expect(rejected.isAnswered).not.toBe(true)
+		review.mockRestore()
+		unchanged.mockRestore()
+	})
+
+	it("does not mark a previously rejected command as approved when resuming a task", async () => {
+		const task = new Task({
+			provider: mockProvider,
+			apiConfiguration: mockApiConfig,
+			task: "test",
+			startTask: false,
+		})
+		task.clineMessages.push({ type: "ask", ask: "command", ts: 1, text: "python --version" })
+		task.handleWebviewAskResponse("noButtonClicked")
+		task.clineMessages.push({ type: "ask", ask: "resume_task", ts: 2 })
+		task.handleWebviewAskResponse("yesButtonClicked")
+		expect(task.clineMessages[0].isAnswered).not.toBe(true)
+	})
 
 	it.each(["rm file", "git push --force"])("high trust waits for manual approval of %s", async (command) => {
 		const task = new Task({
@@ -787,6 +843,7 @@ describe("Cline", () => {
 		await vi.waitFor(() => expect(task.clineMessages.at(-1)?.ask).toBe("command"))
 		task.handleWebviewAskResponse("trustCommand")
 		expect((await pending).response).toBe("yesButtonClicked")
+		expect(task.clineMessages.at(-1)?.isAnswered).toBe(true)
 		expect(mockProvider.postMessageToWebview).not.toHaveBeenCalledWith(
 			expect.objectContaining({ type: "commandTrustUnavailable" }),
 		)

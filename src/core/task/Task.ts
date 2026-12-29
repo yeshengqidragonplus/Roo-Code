@@ -1915,6 +1915,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			type === "command" &&
 			approval.decision === "approve"
 		) {
+			let waitReason: string | undefined
 			try {
 				const latest = await provider?.getState()
 				if (
@@ -1926,25 +1927,25 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					!ruleSnapshot ||
 					!(await isCommandSnapshotUnchanged(ruleSnapshot))
 				) {
-					approval = { decision: "ask" }
-					const message = this.findMessageByTimestamp(askTs)
-					if (
-						message?.ask === "command" &&
-						this.askResponse === undefined &&
-						this.activeReviewerAsk === reviewerAskToken &&
-						this.lastMessageTs === askTs &&
-						!this.abort
-					) {
-						message.commandReview = {
-							status: "wait",
-							reason: "审核后配置、工作目录或脚本发生变化，请人工检查。",
-						}
-						await this.updateClineMessage(message)
-						await this.saveClineMessages()
-					}
+					waitReason = "审核后配置、工作目录或脚本发生变化，请人工检查。"
 				}
 			} catch {
+				waitReason = "无法完成审批配置、工作目录或脚本的最终复核，请人工检查。"
+			}
+			if (waitReason) {
 				approval = { decision: "ask" }
+				const message = this.findMessageByTimestamp(askTs)
+				if (
+					message?.ask === "command" &&
+					this.askResponse === undefined &&
+					this.activeReviewerAsk === reviewerAskToken &&
+					this.lastMessageTs === askTs &&
+					!this.abort
+				) {
+					message.commandReview = { status: "wait", reason: waitReason }
+					await this.updateClineMessage(message)
+					await this.saveClineMessages()
+				}
 			}
 		}
 		if (
@@ -2149,6 +2150,20 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		// Cancel the timeouts if they are still running.
 		timeouts.forEach((timeout) => clearTimeout(timeout))
 
+		// Only the resolved ask owns this approval, including a successful trustCommand.
+		if (response === "yesButtonClicked" && (type === "command" || type === "tool")) {
+			const message = this.findMessageByTimestamp(askTs)
+			if (message?.ask === type && !message.isAnswered) {
+				message.isAnswered = true
+				void this.updateClineMessage(message).catch((error) =>
+					console.error("Failed to update answered approval:", error),
+				)
+				void this.saveClineMessages().catch((error) =>
+					console.error("Failed to save answered approval:", error),
+				)
+			}
+		}
+
 		// Switch back to an active state.
 		if (this.idleAsk || this.resumableAsk || this.interactiveAsk) {
 			this.idleAsk = undefined
@@ -2195,21 +2210,6 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				// Save the updated messages
 				this.saveClineMessages().catch((error) => {
 					console.error("Failed to save answered follow-up state:", error)
-				})
-			}
-		}
-
-		// Mark the last tool-approval ask as answered when user approves (or auto-approval)
-		if (askResponse === "yesButtonClicked") {
-			const lastToolAskIndex = findLastIndex(
-				this.clineMessages,
-				(msg) => msg.type === "ask" && msg.ask === "tool" && !msg.isAnswered,
-			)
-			if (lastToolAskIndex !== -1) {
-				this.clineMessages[lastToolAskIndex].isAnswered = true
-				void this.updateClineMessage(this.clineMessages[lastToolAskIndex])
-				this.saveClineMessages().catch((error) => {
-					console.error("Failed to save answered tool-ask state:", error)
 				})
 			}
 		}
