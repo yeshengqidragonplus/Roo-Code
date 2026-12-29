@@ -158,6 +158,10 @@
 
 包含：移除 Roo Code 最终版本公告弹窗（764adfe6b）——删除 Announcement 组件、宿主侧 latestAnnouncementId/didShowAnnouncement/shouldShowAnnouncement 全链路、18 个 locale 的 announcement/versionIndicator 键；VersionIndicator 改为纯展示 span（点击不再弹窗）。验证：webview index.js 含 SHA `764adfe6b` 且无 `finalRelease|announcement` 字符串。已安装。
 
+## 0.0.8 重打（2026-12-29，SHA ef064133c）
+
+包含：High Trust 最终复核状态同步、当前审批消息按钮收起、审批回归测试类型修复。验证：`bin/qcode-0.0.8.vsix` 非空（39,725,181 字节），使用 PowerShell ZIP API 检查 `extension/webview-ui/build/assets/index.js` 含完整 SHA `ef064133c898a9583d3809c85222fba0f5b74772`。已安装到本机 VS Code。
+
 ## 踩坑
 
 1. **`--out ../bin` 陷阱**：vsce 把 `../bin` 当输出文件名，在仓库根生成了一个名为 `bin` 的 39.6MB ZIP 文件（不是目录）。需手动重命名为 `bin/qcode-0.0.5.vsix`。脚本里 `mkdirp ../bin && vsce package --out ../bin` 会先建目录所以正常，手敲命令时要注意。
