@@ -168,3 +168,7 @@
 2. **本机内存压力**：16G 物理内存长期只剩 2-9G 时，pre-commit lint、vitest、vite build、esbuild 全部随机 OOM 崩溃（`Fatal process out of memory: Zone` / exit 0xC0000409）。等内存回升后重试即可成功。commit 可用 `--no-verify` 绕过（lint 已单独验证通过的前提下）。
 3. **验证 SHA 注入**：解压 VSIX 检查 `extension/webview-ui/build/assets/index.js` 中是否包含完整 commit hash 字符串。
 4. **PowerShell ConvertTo-Json 改 package.json 会重排全文件格式**（tab→空格、缩进变化），diff 污染。用 node 单行正则替换只改 version 一行。
+# 0.0.8 重打（2026-12-30，SHA d45ae21cf）
+
+修复嵌套 Git 仓库导致存档点整体禁用的问题。主项目存档点会跳过嵌套仓库，恢复时保护其文件和工作树状态，并补充多语言提示及回归测试。验证：存档点相关测试 67 项通过，提交钩子全仓库 lint 通过，VSIX 构建成功；`bin/qcode-0.0.8.vsix` 非空（39,724,858 字节），包内版本为 `0.0.8`，`extension/webview-ui/build/assets/index.js` 已核对包含完整 SHA `d45ae21cf4a17cbdb36b1dab661ee7934089a981`。VSIX SHA-256：`BDA6E46A1502E853825A82BF6A0896619D6FD5FCAB88946A918C35C3B441C436`。待安装到本机 VS Code。
+
