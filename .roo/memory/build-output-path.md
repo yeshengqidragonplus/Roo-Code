@@ -170,5 +170,5 @@
 4. **PowerShell ConvertTo-Json 改 package.json 会重排全文件格式**（tab→空格、缩进变化），diff 污染。用 node 单行正则替换只改 version 一行。
 # 0.0.8 重打（2026-12-30，SHA d45ae21cf）
 
-修复嵌套 Git 仓库导致存档点整体禁用的问题。主项目存档点会跳过嵌套仓库，恢复时保护其文件和工作树状态，并补充多语言提示及回归测试。验证：存档点相关测试 67 项通过，提交钩子全仓库 lint 通过，VSIX 构建成功；`bin/qcode-0.0.8.vsix` 非空（39,724,858 字节），包内版本为 `0.0.8`，`extension/webview-ui/build/assets/index.js` 已核对包含完整 SHA `d45ae21cf4a17cbdb36b1dab661ee7934089a981`。VSIX SHA-256：`BDA6E46A1502E853825A82BF6A0896619D6FD5FCAB88946A918C35C3B441C436`。待安装到本机 VS Code。
+修复嵌套 Git 仓库导致存档点整体禁用的问题。主项目存档点会跳过嵌套仓库，恢复时保护其文件和工作树状态，并补充多语言提示及回归测试。验证：存档点相关测试 67 项通过，提交钩子全仓库 lint 通过，VSIX 构建成功；`bin/qcode-0.0.8.vsix` 非空（39,724,858 字节），包内版本为 `0.0.8`，`extension/webview-ui/build/assets/index.js` 已核对包含完整 SHA `d45ae21cf4a17cbdb36b1dab661ee7934089a981`。VSIX SHA-256：`BDA6E46A1502E853825A82BF6A0896619D6FD5FCAB88946A918C35C3B441C436`。已安装到本机 VS Code。
 
