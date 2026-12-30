@@ -6,14 +6,11 @@ import EventEmitter from "events"
 
 import simpleGit, { SimpleGit, SimpleGitOptions } from "simple-git"
 import pWaitFor from "p-wait-for"
-import * as vscode from "vscode"
 
 import { fileExistsAtPath } from "../../utils/fs"
 import { arePathsEqual } from "../../utils/path"
-import { executeRipgrep } from "../../services/search/file-search"
-import { t } from "../../i18n"
 
-import { CheckpointDiff, CheckpointResult, CheckpointEventMap } from "./types"
+import { CheckpointDiff, CheckpointResult, CheckpointEventMap, NestedRepositoryConflictError } from "./types"
 import { getExcludePatterns } from "./excludes"
 
 /**
@@ -86,6 +83,7 @@ export abstract class ShadowCheckpointService extends EventEmitter {
 
 	protected readonly dotGitDir: string
 	protected git?: SimpleGit
+	private repositoryScanner?: SimpleGit
 	protected readonly log: (message: string) => void
 	protected shadowGitConfigWorktree?: string
 
@@ -129,20 +127,6 @@ export abstract class ShadowCheckpointService extends EventEmitter {
 	public async initShadowGit(onInit?: () => Promise<void>) {
 		if (this.git) {
 			throw new Error("Shadow git repo already initialized")
-		}
-
-		const nestedGitPath = await this.getNestedGitRepository()
-
-		if (nestedGitPath) {
-			// Show persistent error message with the offending path
-			const relativePath = path.relative(this.workspaceDir, nestedGitPath)
-			const message = t("common:errors.nested_git_repos_warning", { path: relativePath })
-			vscode.window.showErrorMessage(message)
-
-			throw new Error(
-				`Checkpoints are disabled because a nested git repository was detected at: ${relativePath}. ` +
-					"Please remove or relocate nested git repositories to use the checkpoints feature.",
-			)
 		}
 
 		await fs.mkdir(this.checkpointsDir, { recursive: true })
@@ -217,64 +201,62 @@ export abstract class ShadowCheckpointService extends EventEmitter {
 		await fs.writeFile(path.join(this.dotGitDir, "info", "exclude"), patterns.join("\n"))
 	}
 
+	private async getNestedRepositories(includeIgnored = false): Promise<string[]> {
+		// Git lists untracked repositories (including worktrees) as paths ending in "/".
+		// Use a separate, empty index so a previously tracked folder that became a repo
+		// is also detected, without changing the index used to save checkpoints.
+		this.repositoryScanner ??= createSanitizedGit(this.checkpointsDir).env(
+			"GIT_INDEX_FILE",
+			path.join(this.dotGitDir, "empty-index"),
+		)
+		const paths = await this.repositoryScanner.raw([
+			"ls-files",
+			"--others",
+			...(includeIgnored ? [] : ["--exclude-standard"]),
+			"-z",
+			"--",
+			"*/",
+		])
+		return paths
+			.split("\0")
+			.filter((entry) => entry.endsWith("/"))
+			.map((entry) => entry.slice(0, -1))
+	}
+
 	private async stageAll(git: SimpleGit) {
+		const repositories = await this.getNestedRepositories()
+		const exclusions = repositories.map((repo) => `:(exclude,literal)${repo}`)
+		if (repositories.length) {
+			this.log(`[${this.constructor.name}#stageAll] excluding nested repositories: ${repositories.join(", ")}`)
+		}
 		try {
-			await git.add([".", "--ignore-errors"])
+			await git.add(["--ignore-errors", "--", ".", ...exclusions])
 		} catch (error) {
 			this.log(
 				`[${this.constructor.name}#stageAll] failed to add files to git: ${error instanceof Error ? error.message : String(error)}`,
 			)
 		}
+		return exclusions
 	}
 
-	private async getNestedGitRepository(): Promise<string | null> {
-		try {
-			// Find all .git/HEAD files that are not at the root level.
-			const args = ["--files", "--hidden", "--follow", "-g", "**/.git/HEAD", this.workspaceDir]
+	private async checkRestorePaths(git: SimpleGit, commitHash: string) {
+		// A hard reset can overwrite tracked files even inside ignored directories.
+		const repositories = await this.getNestedRepositories(true)
+		if (!repositories.length) {
+			return
+		}
 
-			const gitPaths = await executeRipgrep({ args, workspacePath: this.workspaceDir })
-
-			// Filter to only include nested git directories (not the root .git).
-			// Since we're searching for HEAD files, we expect type to be "file"
-			const nestedGitPaths = gitPaths.filter(({ type, path: filePath }) => {
-				// Check if it's a file and is a nested .git/HEAD (not at root)
-				if (type !== "file") return false
-
-				// Ensure it's a .git/HEAD file and not the root one
-				const normalizedPath = filePath.replace(/\\/g, "/")
-				return (
-					normalizedPath.includes(".git/HEAD") &&
-					!normalizedPath.startsWith(".git/") &&
-					normalizedPath !== ".git/HEAD"
-				)
-			})
-
-			if (nestedGitPaths.length > 0) {
-				// Get the first nested git repository path
-				// Remove .git/HEAD from the path to get the repository directory
-				const headPath = nestedGitPaths[0].path
-
-				// Use path module to properly extract the repository directory
-				// The HEAD file is at .git/HEAD, so we need to go up two directories
-				const gitDir = path.dirname(headPath) // removes HEAD, gives us .git
-				const repoDir = path.dirname(gitDir) // removes .git, gives us the repo directory
-
-				const absolutePath = path.join(this.workspaceDir, repoDir)
-
-				this.log(
-					`[${this.constructor.name}#getNestedGitRepository] found ${nestedGitPaths.length} nested git repositories, first at: ${repoDir}`,
-				)
-				return absolutePath
+		// Check both the current index and the target tree. A file replacing a
+		// parent directory of a repository is just as dangerous as a file inside it.
+		const paths = await git.raw(["ls-files", "--cached", `--with-tree=${commitHash}`, "-z"])
+		const normalize = (file: string) =>
+			process.platform === "win32" || process.platform === "darwin" ? file.toLowerCase() : file
+		const tracked = paths.split("\0").map(normalize)
+		for (const repo of repositories) {
+			const root = normalize(repo)
+			if (tracked.some((file) => file === root || file.startsWith(root + "/") || root.startsWith(file + "/"))) {
+				throw new NestedRepositoryConflictError(repo)
 			}
-
-			return null
-		} catch (error) {
-			this.log(
-				`[${this.constructor.name}#getNestedGitRepository] failed to check for nested git repos: ${error instanceof Error ? error.message : String(error)}`,
-			)
-
-			// If we can't check, assume there are no nested repos to avoid blocking the feature.
-			return null
 		}
 	}
 
@@ -350,7 +332,9 @@ export abstract class ShadowCheckpointService extends EventEmitter {
 			}
 
 			const start = Date.now()
-			await this.git.clean("f", ["-d", "-f"])
+			await this.checkRestorePaths(this.git, commitHash)
+			// A second -f would allow git clean to delete nested repositories.
+			await this.git.clean("f", ["-d"])
 			await this.git.reset(["--hard", commitHash])
 
 			// Remove all checkpoints after the specified commitHash.
@@ -364,6 +348,9 @@ export abstract class ShadowCheckpointService extends EventEmitter {
 			this.emit("restore", { type: "restore", commitHash, duration })
 			this.log(`[${this.constructor.name}#restoreCheckpoint] restored checkpoint ${commitHash} in ${duration}ms`)
 		} catch (e) {
+			if (e instanceof NestedRepositoryConflictError) {
+				throw e
+			}
 			const error = e instanceof Error ? e : new Error(String(e))
 			this.log(`[${this.constructor.name}#restoreCheckpoint] failed to restore checkpoint: ${error.message}`)
 			this.emit("error", { type: "error", error })
@@ -383,10 +370,12 @@ export abstract class ShadowCheckpointService extends EventEmitter {
 		}
 
 		// Stage all changes so that untracked files appear in diff summary.
-		await this.stageAll(this.git)
+		const exclusions = await this.stageAll(this.git)
 
 		this.log(`[${this.constructor.name}#getDiff] diffing ${to ? `${from}..${to}` : `${from}..HEAD`}`)
-		const { files } = to ? await this.git.diffSummary([`${from}..${to}`]) : await this.git.diffSummary([from])
+		const { files } = to
+			? await this.git.diffSummary([`${from}..${to}`])
+			: await this.git.diffSummary([from, "--", ".", ...exclusions])
 
 		const cwdPath = (await this.getShadowGitConfigWorktree(this.git)) || this.workspaceDir || ""
 

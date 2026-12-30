@@ -3,6 +3,7 @@ import { Task } from "../../task/Task"
 import { ClineProvider } from "../../webview/ClineProvider"
 import { checkpointSave, checkpointRestore, checkpointDiff, getCheckpointService } from "../index"
 import { MessageManager } from "../../message-manager"
+import { NestedRepositoryConflictError } from "../../../services/checkpoints/types"
 import * as vscode from "vscode"
 
 // Mock vscode
@@ -271,6 +272,18 @@ describe("Checkpoint functionality", () => {
 			})
 
 			expect(mockCheckpointService.restoreCheckpoint).not.toHaveBeenCalled()
+		})
+
+		it("keeps checkpoints and history intact when a nested repository blocks restore", async () => {
+			mockCheckpointService.restoreCheckpoint.mockRejectedValue(
+				new NestedRepositoryConflictError("tools/project"),
+			)
+			await checkpointRestore(mockTask, { ts: 2, commitHash: "abc123", mode: "restore" })
+
+			expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("common:errors.nested_git_repos_warning")
+			expect(mockTask.enableCheckpoints).toBe(true)
+			expect(mockTask.overwriteClineMessages).not.toHaveBeenCalled()
+			expect(mockProvider.cancelTask).not.toHaveBeenCalled()
 		})
 
 		it("should disable checkpoints on error", async () => {

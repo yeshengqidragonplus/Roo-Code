@@ -40,7 +40,7 @@
 		"checkpoint_diff_with_next": "与下一个存档点比较的更改",
 		"checkpoint_diff_since_first": "自第一个存档点以来的更改",
 		"checkpoint_diff_to_current": "对当前工作区的更改",
-		"nested_git_repos_warning": "存档点已禁用，因为在 {{path}} 检测到嵌套的 git 仓库。要使用存档点，请移除或重新定位此嵌套的 git 仓库。",
+		"nested_git_repos_warning": "为避免覆盖嵌套的 Git 仓库 {{path}}，已停止恢复存档点。未更改任何文件。",
 		"no_workspace": "请先打开项目文件夹",
 		"update_support_prompt": "更新支持消息失败",
 		"reset_support_prompt": "重置支持消息失败",

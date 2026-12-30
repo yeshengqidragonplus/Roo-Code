@@ -7,10 +7,8 @@ import { EventEmitter } from "events"
 
 import { simpleGit, SimpleGit } from "simple-git"
 
-import { fileExistsAtPath } from "../../../utils/fs"
-import * as fileSearch from "../../../services/search/file-search"
-
 import { RepoPerTaskCheckpointService } from "../RepoPerTaskCheckpointService"
+import { NestedRepositoryConflictError } from "../types"
 
 const tmpDir = path.join(os.tmpdir(), "CheckpointService")
 
@@ -378,110 +376,101 @@ describe.each([[RepoPerTaskCheckpointService, "RepoPerTaskCheckpointService"]])(
 			})
 		})
 
-		describe(`${klass.name}#hasNestedGitRepositories`, () => {
-			it("throws error when nested git repositories are detected during initialization", async () => {
-				// Create a new temporary workspace and service for this test.
-				const shadowDir = path.join(tmpDir, `${prefix}-nested-git-${Date.now()}`)
-				const workspaceDir = path.join(tmpDir, `workspace-nested-git-${Date.now()}`)
+		describe("nested Git repositories", () => {
+			it("excludes repositories while saving and restoring their siblings", async () => {
+				const tools = path.join(service.workspaceDir, "tools")
+				const nested = await initWorkspaceRepo({ workspaceDir: path.join(tools, "Il2CppDumper") })
+				const other = await initWorkspaceRepo({ workspaceDir: path.join(tools, "lib [1]") })
+				const sibling = path.join(tools, "lib 1", "file.txt")
+				await fs.mkdir(path.dirname(sibling))
+				await fs.writeFile(sibling, "original")
 
-				// Create a primary workspace repo.
-				await fs.mkdir(workspaceDir, { recursive: true })
-				const mainGit = simpleGit(workspaceDir)
-				await mainGit.init()
-				await mainGit.addConfig("user.name", "Roo Code")
-				await mainGit.addConfig("user.email", "support@roocode.com")
+				const shadow = path.join(tmpDir, `nested-${Date.now()}`)
+				const parent = new klass(taskId, shadow, service.workspaceDir, () => {})
+				await parent.initShadowGit()
+				const files = await simpleGit(shadow).raw(["ls-files", "-z"])
+				expect(files.split("\0").filter(Boolean)).toEqual(["test.txt", "tools/lib 1/file.txt"])
 
-				// Create a nested repo inside the workspace.
-				const nestedRepoPath = path.join(workspaceDir, "nested-project")
-				await fs.mkdir(nestedRepoPath, { recursive: true })
-				const nestedGit = simpleGit(nestedRepoPath)
-				await nestedGit.init()
-				await nestedGit.addConfig("user.name", "Roo Code")
-				await nestedGit.addConfig("user.email", "support@roocode.com")
+				await fs.writeFile(nested.testFile, "staged")
+				await nested.git.add(".")
+				await fs.writeFile(nested.testFile, "unstaged")
+				await fs.writeFile(other.testFile, "other change")
+				await other.git.add(".")
+				await other.git.commit("Nested change")
+				expect(await parent.saveCheckpoint("Nested changes only")).toBeUndefined()
 
-				// Add a file to the nested repo.
-				const nestedFile = path.join(nestedRepoPath, "nested-file.txt")
-				await fs.writeFile(nestedFile, "Content in nested repo")
-				await nestedGit.add(".")
-				await nestedGit.commit("Initial commit in nested repo")
-
-				// Create a test file in the main workspace.
-				const mainFile = path.join(workspaceDir, "main-file.txt")
-				await fs.writeFile(mainFile, "Content in main repo")
-				await mainGit.add(".")
-				await mainGit.commit("Initial commit in main repo")
-
-				// Confirm nested git directory exists before initialization.
-				const nestedGitDir = path.join(nestedRepoPath, ".git")
-				const headFile = path.join(nestedGitDir, "HEAD")
-				await fs.writeFile(headFile, "HEAD")
-				expect(await fileExistsAtPath(nestedGitDir)).toBe(true)
-
-				vitest.spyOn(fileSearch, "executeRipgrep").mockImplementation(({ args }) => {
-					const searchPattern = args[4]
-
-					if (searchPattern.includes(".git/HEAD")) {
-						// Return the HEAD file path, not the .git directory
-						const headFilePath = path.join(path.relative(workspaceDir, nestedGitDir), "HEAD")
-						return Promise.resolve([
-							{
-								path: headFilePath,
-								type: "file", // HEAD is a file, not a folder
-								label: "HEAD",
-							},
-						])
-					} else {
-						return Promise.resolve([])
-					}
-				})
-
-				const service = new klass(taskId, shadowDir, workspaceDir, () => {})
-
-				// Verify that initialization throws an error when nested git repos are detected
-				// The error message now includes the specific path of the nested repository
-				await expect(service.initShadowGit()).rejects.toThrowError(
-					/Checkpoints are disabled because a nested git repository was detected at:/,
-				)
-
-				// Clean up.
-				vitest.restoreAllMocks()
-				await fs.rm(shadowDir, { recursive: true, force: true })
-				await fs.rm(workspaceDir, { recursive: true, force: true })
+				await fs.writeFile(sibling, "changed")
+				await fs.writeFile(testFile, "changed")
+				const checkpoint = await parent.saveCheckpoint("Parent changes")
+				const diff = await parent.getDiff({ to: checkpoint!.commit })
+				expect(diff.map((file) => file.paths.relative)).toEqual(["test.txt", "tools/lib 1/file.txt"])
+				await parent.restoreCheckpoint(parent.baseHash!)
+				expect(await fs.readFile(testFile, "utf8")).toBe("Hello, world!")
+				expect(await fs.readFile(sibling, "utf8")).toBe("original")
+				expect(await nested.git.show([":test.txt"])).toBe("staged")
+				expect(await fs.readFile(nested.testFile, "utf8")).toBe("unstaged")
+				expect(await fs.readFile(other.testFile, "utf8")).toBe("other change")
 			})
 
-			it("succeeds when no nested git repositories are detected", async () => {
-				// Create a new temporary workspace and service for this test.
-				const shadowDir = path.join(tmpDir, `${prefix}-no-nested-git-${Date.now()}`)
-				const workspaceDir = path.join(tmpDir, `workspace-no-nested-git-${Date.now()}`)
+			it("protects repositories added after initialization or immediately before restore", async () => {
+				const empty = path.join(service.workspaceDir, "empty")
+				await fs.mkdir(empty)
+				await simpleGit(empty).init()
+				await fs.writeFile(testFile, "changed")
+				const checkpoint = await service.saveCheckpoint("Parent changes")
+				expect(checkpoint?.commit).toBeTruthy()
+				const nested = await initWorkspaceRepo({ workspaceDir: path.join(service.workspaceDir, "new-repo") })
+				const untracked = path.join(service.workspaceDir, "untracked.txt")
+				await fs.writeFile(untracked, "temporary")
+				await service.restoreCheckpoint(service.baseHash!)
+				expect(await fs.readFile(testFile, "utf8")).toBe("Hello, world!")
+				await expect(fs.stat(untracked)).rejects.toMatchObject({ code: "ENOENT" })
+				expect(await fs.readFile(nested.testFile, "utf8")).toBe("Hello, world!")
+				expect(await nested.git.revparse(["HEAD"])).toBeTruthy()
+				expect((await fs.stat(path.join(empty, ".git"))).isDirectory()).toBe(true)
+			})
 
-				// Create a primary workspace repo without any nested repos.
-				await fs.mkdir(workspaceDir, { recursive: true })
-				const mainGit = simpleGit(workspaceDir)
-				await mainGit.init()
-				await mainGit.addConfig("user.name", "Roo Code")
-				await mainGit.addConfig("user.email", "support@roocode.com")
+			it("skips a linked worktree with a .git file", async () => {
+				const linked = path.join(service.workspaceDir, "linked")
+				await workspaceGit.raw(["worktree", "add", "--detach", linked, "HEAD"])
+				const linkedFile = path.join(linked, "test.txt")
+				await fs.writeFile(linkedFile, "worktree change")
+				expect(await service.getDiff({})).toEqual([])
+				await service.restoreCheckpoint(service.baseHash!)
+				expect(await fs.readFile(linkedFile, "utf8")).toBe("worktree change")
+				expect((await fs.stat(path.join(linked, ".git"))).isFile()).toBe(true)
+			})
 
-				// Create a test file in the main workspace.
-				const mainFile = path.join(workspaceDir, "main-file.txt")
-				await fs.writeFile(mainFile, "Content in main repo")
-				await mainGit.add(".")
-				await mainGit.commit("Initial commit in main repo")
+			it("skips changes inside a previously tracked directory that became a repository", async () => {
+				const dir = path.join(service.workspaceDir, "converted")
+				await fs.mkdir(dir)
+				await fs.writeFile(path.join(dir, "test.txt"), "old")
+				const old = await service.saveCheckpoint("Ordinary directory")
+				const nested = await initWorkspaceRepo({ workspaceDir: dir })
+				expect(await service.getDiff({ from: old!.commit })).toEqual([])
+				expect(await service.saveCheckpoint("Nested changes only")).toBeUndefined()
+				await expect(service.restoreCheckpoint(service.baseHash!)).rejects.toThrow(
+					NestedRepositoryConflictError,
+				)
+				expect(await fs.readFile(nested.testFile, "utf8")).toBe("Hello, world!")
+			})
 
-				vitest.spyOn(fileSearch, "executeRipgrep").mockImplementation(() => {
-					// Return empty array to simulate no nested git repos found
-					return Promise.resolve([])
-				})
-
-				const service = new klass(taskId, shadowDir, workspaceDir, () => {})
-
-				// Verify that initialization succeeds when no nested git repos are detected
-				await expect(service.initShadowGit()).resolves.not.toThrow()
-				expect(service.isInitialized).toBe(true)
-
-				// Clean up.
-				vitest.restoreAllMocks()
-				await fs.rm(shadowDir, { recursive: true, force: true })
-				await fs.rm(workspaceDir, { recursive: true, force: true })
+			it("stops before cleaning when a checkpoint would overwrite a new repository", async () => {
+				const dir = path.join(service.workspaceDir, "converted")
+				await fs.mkdir(dir)
+				const file = path.join(dir, "test.txt")
+				await fs.writeFile(file, "old")
+				const old = await service.saveCheckpoint("Ordinary directory")
+				await fs.unlink(file)
+				await service.saveCheckpoint("Remove ordinary directory")
+				const nested = await initWorkspaceRepo({ workspaceDir: dir })
+				await fs.writeFile(nested.testFile, "keep this")
+				const untracked = path.join(service.workspaceDir, "untracked.txt")
+				await fs.writeFile(untracked, "keep this too")
+				await fs.writeFile(path.join(service.workspaceDir, ".gitignore"), "converted/\n")
+				await expect(service.restoreCheckpoint(old!.commit)).rejects.toThrow(NestedRepositoryConflictError)
+				expect(await fs.readFile(nested.testFile, "utf8")).toBe("keep this")
+				expect(await fs.readFile(untracked, "utf8")).toBe("keep this too")
 			})
 		})
 
@@ -981,10 +970,6 @@ describe("worktree path comparison", () => {
 			await mainGit.add("main.txt")
 			await mainGit.commit("Initial commit")
 
-			vitest.spyOn(fileSearch, "executeRipgrep").mockImplementation(() => {
-				return Promise.resolve([])
-			})
-
 			// First init to create the shadow repo
 			const service1 = new RepoPerTaskCheckpointService("trim-test", shadowDir, workspaceDir, () => {})
 			await service1.initShadowGit()
@@ -1015,10 +1000,6 @@ describe("worktree path comparison", () => {
 			await fs.writeFile(path.join(workspaceDir, "main.txt"), "main content")
 			await mainGit.add("main.txt")
 			await mainGit.commit("Initial commit")
-
-			vitest.spyOn(fileSearch, "executeRipgrep").mockImplementation(() => {
-				return Promise.resolve([])
-			})
 
 			// First init to create the shadow repo
 			const service1 = new RepoPerTaskCheckpointService("missing-test", shadowDir, workspaceDir, () => {})

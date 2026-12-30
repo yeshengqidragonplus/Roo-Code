@@ -35,7 +35,7 @@
 		"checkpoint_diff_with_next": "Changes compared with next checkpoint",
 		"checkpoint_diff_since_first": "Changes since first checkpoint",
 		"checkpoint_diff_to_current": "Changes to current workspace",
-		"nested_git_repos_warning": "Checkpoints are disabled because a nested git repository was detected at: {{path}}. To use checkpoints, please remove or relocate this nested git repository.",
+		"nested_git_repos_warning": "Restore stopped to avoid overwriting the nested Git repository at {{path}}. No files were changed.",
 		"no_workspace": "Please open a project folder first",
 		"update_support_prompt": "Failed to update support prompt",
 		"reset_support_prompt": "Failed to reset support prompt",

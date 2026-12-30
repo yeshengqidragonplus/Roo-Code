@@ -14,6 +14,7 @@ import { getApiMetrics } from "../../shared/getApiMetrics"
 import { DIFF_VIEW_URI_SCHEME } from "../../integrations/editor/DiffViewProvider"
 
 import { CheckpointServiceOptions, RepoPerTaskCheckpointService } from "../../services/checkpoints"
+import { NestedRepositoryConflictError } from "../../services/checkpoints/types"
 
 const WARNING_THRESHOLD_MS = 5000
 
@@ -292,6 +293,10 @@ export async function checkpointRestore(
 		// `Task` instance.
 		provider?.cancelTask()
 	} catch (err) {
+		if (err instanceof NestedRepositoryConflictError) {
+			vscode.window.showErrorMessage(t("common:errors.nested_git_repos_warning", { path: err.repoPath }))
+			return
+		}
 		provider?.log("[checkpointRestore] disabling checkpoints for this task")
 		task.enableCheckpoints = false
 	}

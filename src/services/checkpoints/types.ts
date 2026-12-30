@@ -1,5 +1,11 @@
 import { CommitResult } from "simple-git"
 
+export class NestedRepositoryConflictError extends Error {
+	constructor(readonly repoPath: string) {
+		super(`Restoring this checkpoint would affect the nested Git repository at ${repoPath}`)
+	}
+}
+
 export type CheckpointResult = Partial<CommitResult> & Pick<CommitResult, "commit">
 
 export type CheckpointDiff = {
